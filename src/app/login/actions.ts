@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { sendLinkMail } from "@/lib/email";
 import { signInCopy } from "@/lib/i18n/sign-in";
-import { consume, refund } from "@/lib/metering";
+import { consume, refund, serviceFull } from "@/lib/metering";
 import { safeNext } from "@/lib/safe-next";
 import { connectLang } from "@/lib/sisters";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -16,7 +16,8 @@ const MIN_PASSWORD = 8;
 const PUBLIC_URL = process.env.NEXT_PUBLIC_APP_URL || "https://polylinga.vercel.app";
 const OUR_ORIGINS = [PUBLIC_URL, "https://polylinga.vercel.app", "http://localhost:3000", "http://localhost:3001", "http://localhost:3005"];
 
-export type MailResult = { ok: true } | { ok: false; reason: "invalid" | "exists" | "weak" | "limit" | "failed" };
+/** limit: this address has had its mails for today. full: the whole service has (a day of many sign-ups). */
+export type MailResult = { ok: true } | { ok: false; reason: "invalid" | "exists" | "weak" | "limit" | "full" | "failed" };
 
 /** Where the link in a mail points: the site the form was sent from when it is one of ours, else the public address. */
 async function appUrl(): Promise<string> {
@@ -39,7 +40,7 @@ async function confirmUrl(tokenHash: string, type: "signup" | "magiclink" | "rec
  */
 async function mail(userId: string, to: string, kind: "confirm" | "reset", url: string, next?: string): Promise<MailResult> {
   const use = await consume(userId, "emails");
-  if (!use.ok) return { ok: false, reason: use.reason === "error" ? "failed" : "limit" };
+  if (!use.ok) return { ok: false, reason: use.reason === "error" ? "failed" : use.reason === "service" ? "full" : "limit" };
   const t = signInCopy(connectLang(next)).mail;
   const common = { url, linkNote: t.linkNote, ignore: t.ignore, lang: t.lang };
   const sent = await sendLinkMail(
@@ -66,6 +67,9 @@ export async function register(email: string, password: string, next?: string): 
   const address = cleanEmail(email);
   if (!address) return { ok: false, reason: "invalid" };
   if (typeof password !== "string" || password.length < MIN_PASSWORD || password.length > 72) return { ok: false, reason: "weak" };
+  // On a day the service can send no more mail, no account is made: one made now could not be confirmed, and would be
+  // in the way ("already registered") when they come back.
+  if (await serviceFull("emails")) return { ok: false, reason: "full" };
   const { data, error } = await createAdminClient().auth.admin.generateLink({ type: "signup", email: address, password });
   if (error || !data.user) {
     if (error?.code === "email_exists") return { ok: false, reason: "exists" };
@@ -80,6 +84,7 @@ export async function register(email: string, password: string, next?: string): 
 export async function resendConfirmation(email: string, next?: string): Promise<MailResult> {
   const address = cleanEmail(email);
   if (!address) return { ok: false, reason: "invalid" };
+  if (await serviceFull("emails")) return { ok: false, reason: "full" };
   const { data, error } = await createAdminClient().auth.admin.generateLink({ type: "magiclink", email: address });
   if (error || !data.user || data.user.email_confirmed_at) return { ok: true };
   return mail(data.user.id, address, "confirm", await confirmUrl(data.properties.hashed_token, "magiclink", afterConfirm(next)), next);
@@ -92,6 +97,8 @@ export async function resendConfirmation(email: string, next?: string): Promise<
 export async function requestReset(email: string, next?: string): Promise<MailResult> {
   const address = cleanEmail(email);
   if (!address) return { ok: false, reason: "invalid" };
+  // Said before the address is looked up, so it tells nothing about who is registered.
+  if (await serviceFull("emails")) return { ok: false, reason: "full" };
   const { data, error } = await createAdminClient().auth.admin.generateLink({ type: "recovery", email: address });
   if (error || !data.user) return { ok: true };
   const onward = next ? safeNext(next, "") : "";

@@ -10,14 +10,15 @@ import styles from "../login.module.css";
 export function ForgotForm({ next, lang = "ja" }: { next?: string; lang?: SisterLang }) {
   const t = signInCopy(lang).forgot;
   const [email, setEmail] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "limit" | "full">("idle");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setState("sending");
-    // ことのあめ's own mail (actions.ts). Only the daily limit is told apart; whether the address exists is never revealed.
+    // ことのあめ's own mail (actions.ts). Only the daily limits are told apart (this address's, the whole service's);
+    // whether the address exists is never revealed.
     const result = await requestReset(email, next);
-    setState(!result.ok && result.reason === "limit" ? "error" : "sent");
+    setState(!result.ok && (result.reason === "limit" || result.reason === "full") ? result.reason : "sent");
   }
 
   if (state === "sent") {
@@ -43,9 +44,9 @@ export function ForgotForm({ next, lang = "ja" }: { next?: string; lang?: Sister
         onChange={(e) => setEmail(e.target.value)}
         className={styles.input}
       />
-      {state === "error" ? (
+      {state === "limit" || state === "full" ? (
         <p className={styles.error} role="alert">
-          {t.limit}
+          {state === "full" ? t.full : t.limit}
         </p>
       ) : null}
       <button type="submit" className="btn" disabled={state === "sending"}>

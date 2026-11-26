@@ -24,6 +24,8 @@ function mailError(result: Exclude<MailResult, { ok: true }>, t: SignInCopy["for
       return t.weak(MIN_PASSWORD);
     case "limit":
       return t.limit;
+    case "full":
+      return t.full;
     default:
       return t.mailFailed;
   }
