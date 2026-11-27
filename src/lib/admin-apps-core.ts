@@ -31,7 +31,7 @@ export const APPS: AppInfo[] = [
   {
     id: "kotonoame",
     name: "ことのあめ",
-    what: "例文の雨（韓国語・英語・中国語）",
+    what: "例文の雨（韓国語・英語・中国語・ドイツ語）",
     url: "https://polylinga.vercel.app",
     learn: "雨を浴びた",
     say: "言ってみた",

@@ -21,15 +21,16 @@ export type Settings = {
   tutorialSeen: boolean;
 };
 
-// Launch scope: Japanese speakers learning Korean, English or Chinese.
+// Launch scope: Japanese speakers learning Korean, English, Chinese or German (German since 2026-11-27, with the
+// beginner's range of ways of saying).
 export const LAUNCH_NATIVE: Lang = "ja";
-export const LAUNCH_TARGETS: readonly Lang[] = ["ko", "en", "zh"];
+export const LAUNCH_TARGETS: readonly Lang[] = ["ko", "en", "zh", "de"];
 /**
- * Languages learned whose library is still being written (German, then French and Russian, one at a time): offered
- * to admins only, so they can try them in the real app. Move one to LAUNCH_TARGETS once its opening and everyday ways
- * of saying have their sentences, audio and 語のまとまり.
+ * Languages learned whose library is still being written (French, then Russian, one at a time): offered to admins
+ * only, so they can try them in the real app. Move one to LAUNCH_TARGETS once its opening and everyday ways of saying
+ * have their sentences, audio and 語のまとまり.
  */
-export const PREVIEW_TARGETS: readonly Lang[] = ["de"];
+export const PREVIEW_TARGETS: readonly Lang[] = [];
 
 /** The languages this account may learn: the launched ones, and those in preview for admins. */
 export function targetsFor(email: string | null | undefined): readonly Lang[] {

@@ -53,7 +53,7 @@ export default function Home() {
         <Rain />
         <div className={styles.container + " " + styles.hero}>
           <div className={styles.heroText}>
-            <span className={styles.eyebrow}>例文で身につける、韓国語・英語・中国語</span>
+            <span className={styles.eyebrow}>例文で身につける、韓国語・英語・中国語・ドイツ語</span>
             <h1 className={styles.heroTitle}>
               <span>
                 <span className="wordmark-kana">言の葉</span>は、
@@ -182,9 +182,9 @@ export default function Home() {
       <section id="languages" className={styles.rule}>
         <div className={styles.container + " " + styles.section}>
           <div className={styles.sectionHead}>
-            <h2 className={styles.h2}>韓国語・英語・中国語を、日本語から</h2>
+            <h2 className={styles.h2}>韓国語・英語・中国語・ドイツ語を、日本語から</h2>
             <p>
-              例文はすべて日本語・英語・韓国語・中国語の4言語でそろえています。いまは日本語を話す人向けで、韓国語・英語・中国語を話す人向けも準備中です。中国語にはピンインが付きます。
+              例文はすべて日本語・英語・韓国語・中国語の4言語でそろえていて、ドイツ語ははじめの範囲の例文から加えています。いまは日本語を話す人向けで、韓国語・英語・中国語を話す人向けも準備中です。中国語にはピンインが付きます。
             </p>
           </div>
           <div className={styles.langs}>
@@ -203,6 +203,10 @@ export default function Home() {
             <div>
               <span className="mono">ZH 中文</span>
               <span className="t-zh">要不要去唱歌？</span>
+            </div>
+            <div>
+              <span className="mono">DE Deutsch</span>
+              <span className="t-de">Gehen wir heute zum Karaoke?</span>
             </div>
           </div>
         </div>

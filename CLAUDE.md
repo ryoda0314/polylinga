@@ -176,13 +176,14 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
 - `src/lib/reading.ts`: pinyin over Chinese text. Library sentences use their checked `zh_pinyin`; anything else
   (corrections, memo words) falls back to pinyin-pro, which misreads polyphones such as 得・只・长.
 - `src/lib/metering.ts`: daily limits through `pl_consume_for` / `pl_refund_for`, callable by the service role only.
-- `src/lib/i18n/`: UI copy per learner language. Only `ja` exists; launch is Japanese speakers → ko / en / zh.
+- `src/lib/i18n/`: UI copy per learner language. Only `ja` exists; launch is Japanese speakers → ko / en / zh / de.
 - Languages learned (`src/lib/langs.ts`, `src/lib/settings.ts`): German, then French and Russian, are added one at a
   time (`supabase/migrations/20261126000000_more_languages.sql`). Every library set is written in `CORE_LANGS` (ja, en,
   ko, zh); a new language's `pl_sentences` column stays empty until `apply-lang` writes the set there, and its way of
-  saying rains only from the sentences marked in it. `PREVIEW_TARGETS` (now `de`) can be chosen by admins only, on
-  `/start` and in settings (`targetsFor`); move a language to `LAUNCH_TARGETS` once its opening and everyday ways of
-  saying have sentences, audio and 語のまとまり. Selects read every text column through `SENTENCE_COLUMNS`. Its beginner
+  saying rains only from the sentences marked in it. `PREVIEW_TARGETS` (empty now; French next) can be chosen by
+  admins only, on `/start` and in settings (`targetsFor`); move a language to `LAUNCH_TARGETS` once its opening and
+  everyday ways of saying have sentences, audio and 語のまとまり. German is launched (2026-11-27) with the beginner's
+  range (steps first and basic); its later ways of saying are still to be written. Selects read every text column through `SENTENCE_COLUMNS`. Its beginner
   order is its own list in steps.json (German starts as Korean does: everyday verbs in their plain form, Ich esse + N).
 - `src/app/app/`: the learner app — `/app` shower, `/app/write` 自由に添削 (history can be deleted: a saying takes its
   corrections and their みんなの雨 rows with it), `/app/s/[id]` a correction, `/app/memo` typed words (`/app/memo/look`

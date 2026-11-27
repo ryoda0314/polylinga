@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://polylinga.app"),
   title: { default: "ことのあめ", template: "%s | ことのあめ" },
   description:
-    "例文の雨を浴びて、使える言葉へ。同じかたちの短い文が音声付きで降ってきて、共通しているところに自分で気づく。韓国語・英語・中国語を、日本語から。",
+    "例文の雨を浴びて、使える言葉へ。同じかたちの短い文が音声付きで降ってきて、共通しているところに自分で気づく。韓国語・英語・中国語・ドイツ語を、日本語から。",
   applicationName: "ことのあめ",
 };
 
