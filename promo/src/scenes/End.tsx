@@ -8,7 +8,7 @@ import { NameMark } from "./Mark";
 
 const TABS: [IconName, string][] = [
   ["shower", "浴びる"],
-  ["pencil", "書いてみる"],
+  ["pencil", "自由に添削"],
   ["bookmark", "メモ"],
   ["user", "自分"],
 ];

@@ -5,7 +5,7 @@ import { Img, staticFile } from "remotion";
 import { mixColor } from "./anim";
 import { C, FONT, fontOf, type Lang } from "./theme";
 
-// ---- アイコン（../src/components/Icon.tsx。eye・sprout・globe は映像の見出しだけ。search は見出しの 予測する に） ---------
+// ---- アイコン（../src/components/Icon.tsx。eye・sprout・globe・web は映像の見出しだけ。search は見出しの 予測する に） ---------
 
 const PATHS = {
   speaker: (
@@ -57,6 +57,16 @@ const PATHS = {
       <path d="M20 20l-4.5-4.5" />
     </>
   ),
+  sliders: (
+    <>
+      <path d="M4 7h9" />
+      <path d="M17 7h3" />
+      <circle cx="15" cy="7" r="2" />
+      <path d="M4 17h3" />
+      <path d="M11 17h9" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
   eye: (
     <>
       <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
@@ -68,6 +78,16 @@ const PATHS = {
       <path d="M12 21v-9" />
       <path d="M12 12c0-4-3-6.5-7.5-6.5 0 4.2 3 6.5 7.5 6.5z" />
       <path d="M12 14.5c0-4 2.8-6.5 7.5-6.5 0 4.2-3 6.5-7.5 6.5z" />
+    </>
+  ),
+  web: (
+    <>
+      <circle cx="6" cy="7" r="2" />
+      <circle cx="18" cy="9" r="2" />
+      <circle cx="11" cy="18" r="2" />
+      <path d="M8 7.3l8 1.3" />
+      <path d="M6.8 8.9l3.4 7.3" />
+      <path d="M16.9 10.7l-4.7 5.8" />
     </>
   ),
   globe: (
@@ -222,16 +242,6 @@ export function Caret({ frame, color = C.accent }: { frame: number; color?: stri
   return <i style={{ display: "inline-block", width: 2, height: "1.1em", marginLeft: 1, verticalAlign: "-0.15em", background: color, opacity: on ? 1 : 0 }} />;
 }
 
-/** 雨の最初の画面の空（shower.module.css の .introSky）：アイコンの雨が、芽に降る。 */
-export function Sky({ frame, height = 200 }: { frame: number; height?: number }) {
-  return (
-    <div style={{ position: "relative", overflow: "hidden", height, borderRadius: 16, background: C.surface, display: "flex", alignItems: "flex-end", justifyContent: "center", flexShrink: 0 }}>
-      <Rain frame={frame} />
-      <Img src={staticFile("app/sprout.png")} style={{ position: "relative", width: 80, height: "auto", marginBottom: 14 }} />
-    </div>
-  );
-}
-
 /** 浴びるの上：名前と、言葉の組（app.module.css の .topbar と .pair）。 */
 export function TopBar({ target = "한국어", targetLang = "ko" }: { target?: string; targetLang?: Lang }) {
   return (
@@ -246,7 +256,7 @@ export function TopBar({ target = "한국어", targetLang = "ko" }: { target?: s
   );
 }
 
-/** 雨の種類（shower.module.css の .sources）：ことのあめ・みんなの雨・単語の雨。 */
+/** 雨の種類（shower.module.css の .sources）：ことのあめ・みんなの雨・単語の雨。浴びるの最初の画面の、いちばん下。 */
 export function Sources() {
   return (
     <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", border: `1px solid ${C.line2}`, borderRadius: 12, overflow: "hidden" }}>
@@ -281,24 +291,31 @@ function Check({ on }: { on: boolean }) {
   );
 }
 
+/** 自動で流す・訳を隠す（.toggles）：浴びるの最初の画面ではボタンの下、降っているあいだは雨の上の帯に。 */
+export function Toggles() {
+  return (
+    <span style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px" }}>
+      {(
+        [
+          ["自動で流す", true],
+          ["訳を隠す", false],
+        ] as const
+      ).map(([name, on]) => (
+        <span key={name} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 36, fontSize: 13, color: C.ink2 }}>
+          <Check on={on} />
+          {name}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** 雨の上の帯（.toolbar）：どんなかたちか（はじめて／前にも降った）と、自動で流す・訳を隠す。 */
 export function Toolbar({ badge, again = false }: { badge: string; again?: boolean }) {
   return (
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px 16px" }}>
       <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.04em", color: again ? C.again : C.muted }}>{badge}</span>
-      <span style={{ display: "flex", gap: 16 }}>
-        {(
-          [
-            ["自動で流す", true],
-            ["訳を隠す", false],
-          ] as const
-        ).map(([name, on]) => (
-          <span key={name} style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 36, fontSize: 13, color: C.ink2 }}>
-            <Check on={on} />
-            {name}
-          </span>
-        ))}
-      </span>
+      <Toggles />
     </div>
   );
 }
@@ -371,7 +388,7 @@ export type Tab = "shower" | "write" | "memo" | "me";
 export function BottomNav({ active }: { active: Tab }) {
   const items: [Tab, IconName, string][] = [
     ["shower", "shower", "浴びる"],
-    ["write", "pencil", "書いてみる"],
+    ["write", "pencil", "自由に添削"],
     ["memo", "bookmark", "メモ"],
     ["me", "user", "自分"],
   ];

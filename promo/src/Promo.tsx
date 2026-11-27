@@ -1,12 +1,11 @@
 import { AbsoluteFill, Audio, interpolate, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { prog } from "./anim";
-import { Ask } from "./scenes/Ask";
 import { End } from "./scenes/End";
-import { Hook } from "./scenes/Hook";
+import { Close, Hook } from "./scenes/Hook";
 import { NameMark, TAGLINE } from "./scenes/Mark";
 import { Story } from "./scenes/Story";
 import { C, FONT, useFonts } from "./theme";
-import { CLIP_AT, T, TOTAL, TYPE_PER, VOICE_AT } from "./timeline";
+import { CLIP_AT, T, TOTAL, TYPE_PER, VOICE_AT, WALK_PER } from "./timeline";
 import LIB from "./library.json";
 import { Rain } from "./ui";
 
@@ -47,14 +46,14 @@ export function Promo() {
         <Rain frame={frame} scale={1.7} fade={0.32} />
         <NameMark frame={frame} icon={T.title.icon} word={T.title.word} lead={T.title.lead} line={TAGLINE} size={280} top={150} wordSize={104} leadSize={46} />
       </Window>
-      {/* アプリの画面は、問い（全面）のあいだだけ退く。 */}
-      <Window frame={frame} from={T.rain.start} to={T.ask.start + 10} fade={14}>
+      {/* アプリの画面は、締め（全面）のあいだだけ退く。 */}
+      <Window frame={frame} from={T.rain.start} to={T.close.start + 10} fade={14}>
         <Story frame={frame} />
       </Window>
-      <Window frame={frame} from={T.ask.start} to={T.guess.start + 10} fade={14}>
-        <Ask frame={frame} />
+      <Window frame={frame} from={T.close.start} to={T.langs.start + 10} fade={14}>
+        <Close frame={frame} />
       </Window>
-      <Window frame={frame} from={T.guess.start} to={T.end.start + 10} fade={14}>
+      <Window frame={frame} from={T.langs.start} to={T.end.start + 10} fade={14}>
         <Story frame={frame} />
       </Window>
       <Window frame={frame} from={T.end.start} to={TOTAL} fade={20} fadeOut={false}>
@@ -100,21 +99,34 @@ function Sound() {
   const h = T.hook;
   const r = T.rain;
   const n = T.notice;
+  const g = T.guess;
+  const k = T.stuck;
   const tr = T.tri;
   const fx = T.fixed;
-  const q = T.ask;
-  const g = T.guess;
-  const b = T.back;
-  const a = T.again;
+  const w = T.word;
+  const fr = T.free;
+  const nt = T.net;
+  const c = T.close;
   const l = T.langs;
-  const hb = T.habit;
   const musicVolume = (frame: number) =>
     MUSIC * interpolate(frame, [0, 20, TOTAL - 75, TOTAL - 4], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) * (1 - DUCK * (DUCKING[frame] ?? 0));
-  // 冒頭で降ってくる3つの文と、問いで大きく降ってくる4つの文（どちらも鳴らさない文）に、雨粒。
-  const drops = [h.s1, h.s2, h.s3, ...[0, 1, 2, 3].map((i) => q.mat + 4 + i * 4)];
-  const taps = [r.press, n.press, tr.press, tr.field, fx.copy, g.tap, g.pick, g.close, b.explain, b.pick, a.press, l.en, l.zh, hb.pick, hb.save];
-  // 打つ：言ってみるの欄に一字ずつ。
-  const keys = [...LIB.say.attempt].map((_, k) => tr.type + Math.round(k * TYPE_PER * 30));
+  // 冒頭で降ってくる3つの文（鳴らさない文）に、雨粒。網の中を文が進む一歩ごとにも。
+  const drops = [h.s1, h.s2, h.s3];
+  const steps = LIB.net.walk.map((_, i) => nt.walk + Math.round(i * WALK_PER * 30));
+  // 押す：4択を選ぶ（三つ）、浴びる、答え合わせ、文、語、メモする、語、予想できなかった、閉じる、これで言ってみる、欄、コピー、
+  // 浴びる、＋ニュアンス、点、＋、言葉を選ぶ（二つ）。
+  const taps = [h.q1, h.q2, h.q3, r.press, n.press, g.tap, g.pick, g.memo, k.pick, k.press, k.close, tr.press, tr.field, fx.copy, w.press, fr.plus, nt.tap, nt.press, l.en, l.zh];
+  // 打つ：一字ずつ（語と予想、言ってみるの文、自由に添削の文とニュアンス、締めの文）。
+  const type = (from: number, text: string) => [...text].map((_, i) => from + Math.round(i * TYPE_PER * 30));
+  const keys = [
+    ...type(g.word, LIB.look.word),
+    ...type(g.note, LIB.look.guess),
+    ...type(k.down + 9, LIB.look.stuck),
+    ...type(tr.type, LIB.say.attempt),
+    ...type(fr.type, LIB.free.attempt),
+    ...type(fr.nuance, LIB.free.nuance),
+    ...type(c.type, LIB.say.corrected),
+  ];
   return (
     <>
       <Audio src={staticFile("sound/music.wav")} volume={musicVolume} />
@@ -125,7 +137,7 @@ function Sound() {
         <Clip key={`${c.id}${c.from}`} from={c.from} src={`app/${c.id}.wav`} />
       ))}
       {drops.map((at, i) => (
-        <Clip key={`d${at}`} from={at} src={`sound/drop${(i % 3) + 1}.wav`} volume={i < 3 ? 0.2 : 0.14} />
+        <Clip key={`d${at}`} from={at} src={`sound/drop${(i % 3) + 1}.wav`} volume={0.2} />
       ))}
       {[0, 4, 7].map((delay, i) => (
         <Clip key={`t${delay}`} from={T.title.icon + delay + 8} src={`sound/drop${i + 1}.wav`} volume={0.28} />
@@ -139,10 +151,20 @@ function Sound() {
       {keys.map((at) => (
         <Clip key={`k${at}`} from={at - 1} src="sound/tap.wav" volume={0.3} />
       ))}
+      {steps.map((at, i) => (
+        <Clip key={`s${at}`} from={at} src={`sound/drop${(i % 3) + 1}.wav`} volume={0.22} />
+      ))}
+      {[h.q1, h.q2, h.q3].map((at) => (
+        <Clip key={`q${at}`} from={at + 1} src="sound/chime.wav" volume={0.2} />
+      ))}
+      <Clip from={h.clear + 2} src="sound/chime.wav" volume={0.34} />
       <Clip from={tr.send - 1} src="sound/send.wav" volume={0.32} />
+      <Clip from={fr.send - 1} src="sound/send.wav" volume={0.32} />
       <Clip from={n.reveal + 2} src="sound/chime.wav" volume={0.24} />
       <Clip from={g.compare + 2} src="sound/chime.wav" volume={0.16} />
       <Clip from={fx.start + 6} src="sound/chime.wav" volume={0.2} />
+      <Clip from={w.reveal + 2} src="sound/chime.wav" volume={0.22} />
+      <Clip from={fr.fixed + 6} src="sound/chime.wav" volume={0.2} />
     </>
   );
 }
