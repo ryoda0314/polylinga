@@ -9,6 +9,8 @@ import { buildNetwork, type NetMark, type NetPiece, type Network, type SaidSente
 const RECENT_SENTENCES = 150;
 /** Points kept: enough to be a web, few enough to follow on a phone (the rest appear as the learner bathes on). */
 const MAX_NODES = 60;
+/** The learner's latest sentences whose points always stay in the web, so each can walk it whole. */
+const KEEP_SAID = 4;
 
 /**
  * ことばの網 for 自分: the words and ways of saying of the sentences the learner bathed in, in this language, joined where
@@ -23,7 +25,7 @@ export async function loadNetwork(userId: string, target: Lang, native: Lang): P
     supabase.from("pl_word_exposures").select("base").eq("user_id", userId).eq("lang", target),
     supabase
       .from("pl_corrections")
-      .select("corrected, result")
+      .select("corrected, result, saying_id, created_at")
       .eq("user_id", userId)
       .eq("target_lang", target)
       .order("created_at", { ascending: false })
@@ -32,7 +34,7 @@ export async function loadNetwork(userId: string, target: Lang, native: Lang): P
     functionLabels(),
   ]);
   const ids = (seenRows ?? []).map((r) => String(r.sentence_id));
-  if (ids.length === 0) return { nodes: [], edges: [], sentences: [], pending: 0 };
+  if (ids.length === 0) return { nodes: [], edges: [], sentences: [], said: [], pending: 0 };
 
   const [{ data: sentenceRows }, { data: markRows }, { data: partRows }] = await Promise.all([
     supabase.from("pl_sentences").select(`id, ${target}, ${native}`).in("id", ids),
@@ -89,9 +91,16 @@ export async function loadNetwork(userId: string, target: Lang, native: Lang): P
       lastAt: new Date(r.last_at as string).getTime(),
     });
   }
-  const said: SaidSentence[] = (corrections ?? []).map((c) => ({
-    text: String(c.corrected ?? ""),
-    patternIds: ((c.result as Partial<CorrectionResult> | null)?.patterns ?? []).map((p) => p.id),
-  }));
-  return { ...buildNetwork(seen, said, forms, { now: Date.now(), maxNodes: MAX_NODES }), pending: seen.filter((s) => s.pieces.length === 0).length };
+  const said: SaidSentence[] = (corrections ?? []).map((c) => {
+    const result = c.result as Partial<CorrectionResult> | null;
+    return {
+      text: String(c.corrected ?? ""),
+      gloss: result?.meaning ?? "",
+      marks: (result?.patterns ?? []).map((p) => ({ patternId: p.id, start: p.start, end: p.end })),
+      pieces: result?.parts,
+      sayingId: c.saying_id ? String(c.saying_id) : null,
+      at: c.created_at ? new Date(c.created_at as string).getTime() : null,
+    };
+  });
+  return { ...buildNetwork(seen, said, forms, { now: Date.now(), maxNodes: MAX_NODES, keepSaid: KEEP_SAID }), pending: seen.filter((s) => s.pieces.length === 0).length };
 }

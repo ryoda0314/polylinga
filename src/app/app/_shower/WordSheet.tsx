@@ -6,7 +6,7 @@ import { SentenceText } from "@/components/SentenceText";
 import { SpeakButton, type AudioSource } from "@/components/SpeakButton";
 import { getDict } from "@/lib/i18n";
 import { langClass, type Lang } from "@/lib/langs";
-import type { SentencePart } from "@/lib/shower-core";
+import { articleBefore, isArticleNoun, type SentencePart } from "@/lib/shower-core";
 import { answerWord, findSentencesWith, saveWord, type MemoOf, type WordState } from "../actions";
 import { SaveButton } from "../memo/SaveButton";
 import styles from "./shower.module.css";
@@ -25,16 +25,20 @@ type Chip = { word: string; index: number; part: SentencePart | null };
 
 /**
  * The sentence's pieces to pick from: 語のまとまり once the sentence has been split (particles apart from their
- * nouns, each with its dictionary form), otherwise the browser's own word splitting, each word once.
+ * nouns, each with its dictionary form; a noun together with its article, den Film), otherwise the browser's own word
+ * splitting, each word once.
  */
 function chipsOf(text: string, lang: Lang, parts: SentencePart[] | null | undefined): Chip[] {
   if (parts?.length) {
     const seen = new Set<string>();
-    return parts.flatMap((p) => {
-      const word = text.slice(p.start, p.end);
+    const articles = new Set(parts.flatMap((_, i) => (articleBefore(text, parts, i, lang) !== null ? [i - 1] : [])));
+    return parts.flatMap((p, i) => {
+      if (articles.has(i)) return [];
+      const start = articles.has(i - 1) ? parts[i - 1].start : p.start;
+      const word = text.slice(start, p.end);
       if (seen.has(word)) return [];
       seen.add(word);
-      return [{ word, index: p.start, part: p }];
+      return [{ word, index: start, part: p }];
     });
   }
   const out = new Map<string, number>();
@@ -132,6 +136,8 @@ export function WordSheet({
   }
   const part = picked?.part ?? null;
   const glossText = part?.gloss && sentence.gloss ? sentence.gloss.slice(part.gloss.start, part.gloss.end) : null;
+  // A noun is named with its article, its partner (der Film, picked as den Film); anything else as it was picked.
+  const name = part && isArticleNoun(part.base, target) ? part.base : picked?.word;
 
   return (
     <div className={styles.backdrop} onClick={onClose}>
@@ -216,7 +222,7 @@ export function WordSheet({
           <input type="hidden" name="from" value={picked?.word ?? ""} />
           <input type="hidden" name="base" value={part?.base ?? ""} />
           <label htmlFor="memo-word" className="label">
-            {picked ? t.word.memoLabelFor(picked.word) : t.word.memoLabel}
+            {name ? t.word.memoLabelFor(name) : t.word.memoLabel}
           </label>
           <input
             id="memo-word"
@@ -224,7 +230,7 @@ export function WordSheet({
             required
             maxLength={40}
             autoComplete="off"
-            placeholder={picked?.word}
+            placeholder={name}
             className={`${styles.input} ${langClass(target)}`}
             aria-describedby="memo-hint"
           />

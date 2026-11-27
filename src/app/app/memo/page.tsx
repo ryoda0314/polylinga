@@ -5,7 +5,7 @@ import { getDict } from "@/lib/i18n";
 import type { Lang } from "@/lib/langs";
 import { readingFor } from "@/lib/reading";
 import { requireSettings } from "@/lib/settings";
-import { wordStage } from "@/lib/shower-core";
+import { memoName, wordStage } from "@/lib/shower-core";
 import styles from "../app.module.css";
 import { MemoBoard } from "./MemoBoard";
 import { WordAddForm } from "./WordControls";
@@ -34,7 +34,9 @@ function toMemoWords(rows: WordRow[], target: Lang): MemoWord[] {
   return rows.map((w) => ({
     id: w.id,
     text: w.text,
+    name: memoName(w.text, w.base, target),
     note: w.note,
+    reading: readingFor(memoName(w.text, w.base, target), target),
     memoCount: w.memo_count,
     encounters: w.encounters,
     uses: w.uses,
@@ -42,7 +44,6 @@ function toMemoWords(rows: WordRow[], target: Lang): MemoWord[] {
     stuck: Boolean(w.stuck_at),
     answered: Boolean(w.answered_at),
     stage: wordStage(w),
-    reading: readingFor(w.text, target),
     since: w.created_at,
     metDaysAgo: w.last_met_at ? Math.floor((now - Date.parse(w.last_met_at)) / DAY) : null,
   }));

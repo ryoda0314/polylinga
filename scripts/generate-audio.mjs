@@ -6,7 +6,8 @@
 // generation (a missing clip, a learner's correction) needs that quota; a bulk run on Pro starves it. Flash, same voice,
 // has its own (in practice about 10 clips a minute too, so the whole library takes most of a day).
 //   node --env-file=.env.local scripts/generate-audio.mjs                       # ko, en, zh
-//   node --env-file=.env.local scripts/generate-audio.mjs --langs=zh,ko,en      # only these, in this order
+//   node --env-file=.env.local scripts/generate-audio.mjs --langs=zh,ko,en      # only these, in this order (de, fr, ru too:
+//                                                                               a sentence without text there is skipped)
 //   node --env-file=.env.local scripts/generate-audio.mjs --all                 # ja too
 //   node --env-file=.env.local scripts/generate-audio.mjs --redo-fast           # also remake stored clips that are rushed
 //   node --env-file=.env.local scripts/generate-audio.mjs --concurrency=4       # more at once (Vertex quota permitting)
@@ -17,7 +18,7 @@ import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
 import { fetchAll } from "./lib/library.mjs";
 
-const ALL = ["ko", "en", "zh", "ja"];
+const ALL = ["ko", "en", "zh", "ja", "de", "fr", "ru"];
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const LANGS = process.argv.includes("--all")
   ? ALL
@@ -27,7 +28,7 @@ const LANGS = process.argv.includes("--all")
 const REDO_FAST = process.argv.includes("--redo-fast");
 const DRY_RUN = process.argv.includes("--dry-run");
 const CONCURRENCY = Math.max(1, Number(arg("concurrency")) || 2);
-const LOCALE = { ja: "ja-JP", en: "en-US", ko: "ko-KR", zh: "zh-CN" };
+const LOCALE = { ja: "ja-JP", en: "en-US", ko: "ko-KR", zh: "zh-CN", de: "de-DE", fr: "fr-FR", ru: "ru-RU" };
 const BUCKET = "pl-audio";
 const VOICE = "Kore";
 const MODELS = { flash: "gemini-2.5-flash-preview-tts", pro: "gemini-2.5-pro-preview-tts" };
@@ -39,7 +40,7 @@ const CACHE_SECONDS = String(7 * 24 * 60 * 60);
 
 // Pace, as in src/lib/tts.ts: the instruction, speech units per second outside which a clip is made again.
 const PACE = "Say this the way a friend would in a relaxed chat, at a natural pace:\n";
-const PACE_RANGE = { ko: [3, 6.5], zh: [2, 4.6], en: [1.5, 3.5], ja: [3, 9] };
+const PACE_RANGE = { ko: [3, 6.5], zh: [2, 4.6], en: [1.5, 3.5], ja: [3, 9], de: [1.3, 3.2], fr: [1.6, 3.8], ru: [1.2, 3] };
 function speechUnits(text, lang) {
   if (lang === "ko") return (text.match(/[가-힣]/g) ?? []).length;
   if (lang === "zh") return (text.match(/[一-鿿]/g) ?? []).length;
@@ -143,7 +144,7 @@ async function make({ text, lang }) {
 }
 
 const sentences = await fetchAll((a, b) =>
-  supabase.from("pl_sentences").select("key, ja, en, ko, zh").eq("status", "approved").order("key").range(a, b),
+  supabase.from("pl_sentences").select("key, ja, en, ko, zh, de, fr, ru").eq("status", "approved").order("key").range(a, b),
 );
 const jobs = [];
 for (const lang of LANGS) {

@@ -10,6 +10,14 @@ import {
   sentenceLength,
   wordRainTurn,
   wordStage,
+  spreadForms,
+  wordBefore,
+  articleBefore,
+  withArticle,
+  isArticleNoun,
+  memoName,
+  fixedWords,
+  gatherForm,
 } from "../src/lib/shower-core.ts";
 
 const DAY = 86_400_000;
@@ -121,4 +129,88 @@ test("sentences alike in every way rain in a different order by chance", () => {
   const draws = [0.9, 0.1, 0.5];
   let i = 0;
   assert.deepEqual(rainOrder(alike, () => draws[i++]).map((c) => c.id), ["b", "c", "a"]);
+});
+
+test("ことばの雨 takes one sentence per form first, then per form with the word before it, shown in rain order", () => {
+  const c = (id, form, before) => ({ id, form, before });
+  const ordered = [c(1, "esse", "ich"), c(2, "esse", "ich"), c(3, "essen", "wir"), c(4, "esse", "ich"), c(5, "isst", "du"), c(6, "gegessen", "habe")];
+  const form = (x) => x.form;
+  const withBefore = (x) => `${x.before} ${x.form}`;
+  assert.deepEqual(spreadForms(ordered, [form, withBefore], 4).map((x) => x.id), [1, 3, 5, 6]);
+  // One form only (heute): the plain rain order, as before.
+  const same = [c(1, "heute", "a"), c(2, "heute", "b"), c(3, "heute", "c"), c(4, "heute", "d"), c(5, "heute", "e")];
+  assert.deepEqual(spreadForms(same, [form], 4).map((x) => x.id), [1, 2, 3, 4]);
+  // A noun always the same: different articles before it come first (den Film, der Film).
+  const film = [c(1, "film", "den"), c(2, "film", "den"), c(3, "film", "der"), c(4, "film", "den"), c(5, "film", "dem")];
+  assert.deepEqual(spreadForms(film, [form, withBefore], 4).map((x) => x.id), [1, 2, 3, 5]);
+  assert.deepEqual(spreadForms(film.slice(0, 2), [form, withBefore], 4).map((x) => x.id), [1, 2]);
+});
+
+test("the word before a place in a sentence", () => {
+  assert.equal(wordBefore("Ich habe den Film gesehen.", 13), "den");
+  assert.equal(wordBefore("Isst du?", 0), "");
+  assert.equal(wordBefore("Na, isst du?", 4), ""); // a comma in between: not said with it
+});
+
+const part = (text, sentence, base, kind = "word") => {
+  const start = sentence.indexOf(text);
+  return { start, end: start + text.length, base, kind };
+};
+
+test("a German noun goes with the article right before it, as its partner", () => {
+  const s = "Ich habe den Film zum Bahnhof gebracht.";
+  const parts = [
+    part("Ich", s, "ich"),
+    part("habe", s, "haben", "function"),
+    part("den", s, "der", "function"),
+    part("Film", s, "der Film"),
+    part("zum", s, "zu dem", "function"),
+    part("Bahnhof", s, "der Bahnhof"),
+    part("gebracht", s, "bringen"),
+  ];
+  assert.equal(articleBefore(s, parts, 3, "de"), s.indexOf("den"));
+  assert.equal(articleBefore(s, parts, 5, "de"), s.indexOf("zum"));
+  assert.equal(articleBefore(s, parts, 6, "de"), null); // a verb
+  assert.equal(articleBefore(s, parts, 3, "en"), null); // only where nouns are named with their article
+  assert.deepEqual(withArticle(s, parts, { start: parts[3].start, end: parts[3].end }, "de"), { start: s.indexOf("den"), end: parts[3].end });
+  const adj = "Ich sehe den neuen Film.";
+  const adjParts = [part("Ich", adj, "ich"), part("sehe", adj, "sehen"), part("den", adj, "der", "function"), part("neuen", adj, "neu"), part("Film", adj, "der Film")];
+  assert.equal(articleBefore(adj, adjParts, 4, "de"), null); // not across a word in between
+  assert.equal(isArticleNoun("der Hund", "de"), true);
+  assert.equal(isArticleNoun("heute Abend", "de"), false);
+});
+
+test("a memo noun typed bare is named with its article", () => {
+  assert.equal(memoName("Hund", "der Hund", "de"), "der Hund");
+  assert.equal(memoName("hund", "der Hund", "de"), "der Hund");
+  assert.equal(memoName("den Hund", "der Hund", "de"), "den Hund"); // typed with one: as typed
+  assert.equal(memoName("isst", "essen", "de"), "isst");
+  assert.equal(memoName("Hund", null, "de"), "Hund");
+  assert.equal(memoName("먹어", "먹다", "ko"), "먹어");
+});
+
+test("the words a correction fixed, a small piece by the word it goes with, speakers left out", () => {
+  const s = "Ich habe den Film gesehen.";
+  const parts = [part("Ich", s, "ich"), part("habe", s, "haben", "function"), part("den", s, "der", "function"), part("Film", s, "der Film"), part("gesehen", s, "sehen")];
+  const at = (t) => ({ start: s.indexOf(t), end: s.indexOf(t) + t.length });
+  assert.deepEqual(fixedWords([at("den")], parts, "de"), ["der Film"]);
+  assert.deepEqual(fixedWords([at("gesehen")], parts, "de"), ["sehen"]);
+  assert.deepEqual(fixedWords([at("Ich"), at("habe")], parts, "de"), []); // ich; habe is followed by another small piece
+  assert.deepEqual(fixedWords([at("Film"), at("den")], parts, "de"), ["der Film"]); // once
+  const k = "친구를 만났어";
+  const kParts = [part("친구", k, "친구"), part("를", k, "를", "function"), part("만났어", k, "만나다")];
+  assert.deepEqual(fixedWords([{ start: 2, end: 3 }], kParts, "ko"), ["친구"]); // the particle goes with the word before it
+});
+
+test("a word's first ことばの雨 keeps it in one form with its usual partner", () => {
+  const c = (id, k) => ({ id, k });
+  const key = (x) => x.k;
+  const verb = [c(1, "lass essen"), c(2, "ich esse"), c(3, "du isst"), c(4, "ich esse"), c(5, "ich esse"), c(6, "habe gegessen"), c(7, "ich esse")];
+  assert.deepEqual(gatherForm(verb, key, 4).map((x) => x.id), [2, 4, 5, 7]);
+  // Too few in that form: the rest fill up in rain order.
+  assert.deepEqual(gatherForm(verb.slice(0, 5), key, 4).map((x) => x.id), [1, 2, 4, 5]);
+  // A noun meets its name first (der Hund) when two or more sentences have it, even if another form is commoner.
+  const noun = [c(1, "einen hund"), c(2, "der hund"), c(3, "einen hund"), c(4, "mein hund"), c(5, "der hund"), c(6, "einen hund")];
+  assert.deepEqual(gatherForm(noun, key, 4, "der hund").map((x) => x.id), [1, 2, 3, 5]);
+  assert.deepEqual(gatherForm(noun.filter((x) => x.id !== 5), key, 4, "der hund").map((x) => x.id), [1, 2, 3, 6]);
 });

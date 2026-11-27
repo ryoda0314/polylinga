@@ -5,6 +5,10 @@
 // saying, and with which other words (먹고 싶어, 같이 가자). So a point is a word (by its dictionary form) or a way of
 // saying (by its part as it appears in sentences), and a line joins two that came together in a sentence the learner
 // bathed in. Everything is in the language learned; meanings are there only for when a point is pressed.
+//
+// What a line is worth: two points joined can be said together (같이 먹어), and a sentence is a way along the lines
+// (오늘 → 같이 → 영화 → 보다 → 고 싶어). So every line keeps how it was said, and every sentence its path; the more
+// lines, the more ways through, the more the learner can say.
 
 const DAY = 86_400_000;
 
@@ -22,8 +26,17 @@ export type SeenSentence = {
   times: number;
   lastAt: number;
 };
-/** One of the learner's own corrected sentences: its text and the ways of saying the correction found in it. */
-export type SaidSentence = { text: string; patternIds: string[] };
+/** One of the learner's own corrected sentences: its text, what it means, and where the correction found ways of saying. */
+export type SaidSentence = {
+  text: string;
+  gloss: string;
+  marks: NetMark[];
+  /** The saying it belongs to (its page), and when it was said (ms). */
+  sayingId?: string | null;
+  at?: number | null;
+  /** Its pieces with their dictionary forms, when the correction gave them; without, words are found by spelling. */
+  pieces?: Pick<NetPiece, "start" | "end" | "base" | "kind">[];
+};
 
 export type NetNode = {
   id: string;
@@ -36,7 +49,10 @@ export type NetNode = {
   weight: number;
   /** The learner has used it in a sentence of their own. */
   said: boolean;
-  /** For a way of saying, its pattern (its page in 自分). */
+  /**
+   * For a way of saying, its pattern (its page in 自分). A way of saying made of one word (N + 먹어) is a word point,
+   * named by the word's dictionary form (먹다), and keeps its pattern here.
+   */
   patternId: string | null;
 };
 export type NetEdge = {
@@ -50,10 +66,32 @@ export type NetEdge = {
   fresh: boolean;
   /** Whole days since they last came together, so a line not met for a while is fainter (never gone). */
   daysAgo: number;
+  /** How the two were said together: the shortest stretch of a sentence holding both (같이 먹어); null if only long ones. */
+  phrase: string | null;
+  /** Which of the two is usually said first (a or b). */
+  first: string;
 };
-export type NetSentence = { text: string; gloss: string; nodes: string[] };
-/** pending: sentences bathed in whose words are not in the web yet (not split into 語のまとまり so far). */
-export type Network = { nodes: NetNode[]; edges: NetEdge[]; sentences: NetSentence[]; pending: number };
+/**
+ * A sentence as a way through the web: its points in the order they are said. id: the library sentence's, null for the
+ * learner's own, which has sayingId instead (its page, /app/s/<id>) and when it was said (ms), where they are known.
+ */
+export type NetSentence = { id: string | null; text: string; gloss: string; path: string[]; sayingId?: string | null; at?: number | null };
+/**
+ * sentences: the ones bathed in; said: the learner's own, newest first (those that pass through two points or more).
+ * pending: sentences bathed in whose words are not in the web yet (not split into 語のまとまり so far).
+ */
+export type Network = { nodes: NetNode[]; edges: NetEdge[]; sentences: NetSentence[]; said: NetSentence[]; pending: number };
+
+/** The longest stretch of a sentence shown on a line as how its two points were said together. */
+const PHRASE_MAX = 16;
+
+/** Sentences of a one-word way of saying needed before that word is taken to be it everywhere. */
+const ONE_WORD_FROM = 3;
+
+/** Each point once in a row: a way through never stays on one point. */
+function withoutRepeats(ids: string[]): string[] {
+  return ids.filter((id, i) => id !== ids[i - 1]);
+}
 
 const formId = (patternId: string) => `form:${patternId}`;
 const wordId = (base: string) => `word:${base.toLowerCase()}`;
@@ -75,30 +113,36 @@ function mostCommon(values: string[]): string | null {
 }
 
 /**
- * Build the web from the sentences the learner bathed in and the ones they said. A way of saying joins every word of
- * the sentence (outside its own part), and each word joins the word next to it; the small grammar pieces are left to
- * the ways of saying. Only the `maxNodes` points met most are kept, with the lines among them.
+ * Build the web from the sentences the learner bathed in and the ones they said. A line joins two points said one
+ * after the other (words, and ways of saying where their part begins; the small grammar pieces between are left to the
+ * ways of saying), so the lines are exactly the steps of the sentences. Only the `maxNodes` points met most are kept,
+ * with the lines among them; the points of the learner's `keepSaid` latest sentences always are, so those can be
+ * walked whole.
  */
 export function buildNetwork(
   seen: SeenSentence[],
   said: SaidSentence[],
   forms: Map<string, string | null>,
-  opts: { now: number; maxNodes: number },
+  opts: { now: number; maxNodes: number; keepSaid?: number },
 ): Network {
   const labels = new Map<string, string[]>();
   const meanings = new Map<string, string[]>();
   const weight = new Map<string, number>();
-  const edges = new Map<string, { a: string; b: string; weight: number; lastAt: number; allFirst: boolean }>();
+  type Span = { id: string; start: number; end: number };
+  const edges = new Map<string, { a: string; b: string; weight: number; aFirst: number; lastAt: number; allFirst: boolean; phrase: string | null }>();
   const surfaces = new Map<string, string>(); // a word as written in a sentence → its point
-  const sentences: { text: string; gloss: string; nodes: string[] }[] = [];
+  const sentences: NetSentence[] = [];
 
-  const join = (a: string, b: string, s: SeenSentence) => {
-    if (a === b) return;
-    const k = edgeKey(a, b);
-    const e = edges.get(k) ?? { a, b, weight: 0, lastAt: 0, allFirst: true };
+  const join = (x: Span, y: Span, s: SeenSentence) => {
+    if (x.id === y.id) return;
+    const k = edgeKey(x.id, y.id);
+    const e = edges.get(k) ?? { a: x.id, b: y.id, weight: 0, aFirst: 0, lastAt: 0, allFirst: true, phrase: null };
     e.weight++;
+    if ((x.start <= y.start ? x.id : y.id) === e.a) e.aFirst++;
     e.lastAt = Math.max(e.lastAt, s.lastAt);
     e.allFirst = e.allFirst && s.times === 1 && sameDay(s.lastAt, opts.now);
+    const phrase = s.text.slice(Math.min(x.start, y.start), Math.max(x.end, y.end)).trim();
+    if (phrase.length <= PHRASE_MAX && (e.phrase === null || phrase.length < e.phrase.length)) e.phrase = phrase;
     edges.set(k, e);
   };
 
@@ -110,13 +154,49 @@ export function buildNetwork(
   }
   const formOf = new Map<string, string>();
   for (const [id, names] of labels) formOf.set((mostCommon(names) ?? "").toLowerCase(), id);
+
+  // Which words are a way of saying itself: those inside its part in every sentence of it (싶다 in 고 싶어, 먹다 in
+  // N + 먹어). A word inside the part that changes from sentence to sentence (가다 in 갈까, 보다 in 볼까) is what the way
+  // of saying is said with: it stays a point of its own, just before it. A way of saying made of one word, seen in
+  // enough sentences to tell, is that word's point wherever the word turns up (먹다 in 먹고 싶어), and is shown as the
+  // word, by its dictionary form: 피자 → 먹다 → 고 싶어, not 먹어.
+  const within = (p: NetPiece, m: NetMark) => p.kind === "word" && p.start >= m.start && p.end <= m.end;
+  const sentencesOf = new Map<string, number>();
+  const insideOf = new Map<string, Map<string, number>>();
+  for (const s of seen) {
+    if (s.pieces.length === 0) continue;
+    for (const m of known(s)) {
+      const id = formId(m.patternId);
+      sentencesOf.set(id, (sentencesOf.get(id) ?? 0) + 1);
+      const count = insideOf.get(id) ?? new Map<string, number>();
+      for (const b of new Set(s.pieces.filter((p) => within(p, m)).map((p) => p.base.toLowerCase()))) count.set(b, (count.get(b) ?? 0) + 1);
+      insideOf.set(id, count);
+    }
+  }
+  const itsOwn = new Map<string, Set<string>>();
+  const oneWord = new Map<string, string[]>(); // a way of saying that is one word → that word as its pieces give it
+  for (const [id, count] of insideOf) {
+    const own = new Set([...count].filter(([, n]) => n === sentencesOf.get(id)).map(([b]) => b));
+    itsOwn.set(id, own);
+    if (own.size === 1 && (sentencesOf.get(id) ?? 0) >= ONE_WORD_FROM) {
+      formOf.set([...own][0], id);
+      oneWord.set(id, []);
+    }
+  }
   const pointOf = (base: string) => formOf.get(base.toLowerCase()) ?? wordId(base);
 
   for (const s of seen) {
     const marks = known(s);
-    const inMark = (p: NetPiece) => marks.some((m) => p.start >= m.start && p.end <= m.end);
-    const words = s.pieces.filter((p) => p.kind === "word" && !inMark(p)).sort((a, b) => a.start - b.start);
-    const here = new Set<string>(marks.map((m) => formId(m.patternId)));
+    const ofForm = (p: NetPiece) => marks.some((m) => within(p, m) && itsOwn.get(formId(m.patternId))?.has(p.base.toLowerCase()));
+    const words = s.pieces.filter((p) => p.kind === "word" && !ofForm(p)).sort((a, b) => a.start - b.start);
+    const formSpans: Span[] = marks.map((m) => ({ id: formId(m.patternId), start: m.start, end: m.end })).sort((a, b) => a.start - b.start);
+    const wordSpans: Span[] = words.map((p) => ({ id: pointOf(p.base), start: p.start, end: p.end }));
+    for (const p of s.pieces) {
+      const id = p.kind === "word" ? pointOf(p.base) : "";
+      if (!oneWord.has(id)) continue;
+      oneWord.get(id)!.push(p.base);
+      if (p.meaning) meanings.set(id, [...(meanings.get(id) ?? []), p.meaning]);
+    }
     for (const p of words) {
       const id = pointOf(p.base);
       if (id.startsWith("word:")) {
@@ -124,48 +204,63 @@ export function buildNetwork(
         if (p.meaning) meanings.set(id, [...(meanings.get(id) ?? []), p.meaning]);
       }
       surfaces.set(s.text.slice(p.start, p.end).toLowerCase(), id);
-      here.add(id);
     }
-    for (const id of here) weight.set(id, (weight.get(id) ?? 0) + 1);
-    for (const m of marks) for (const p of words) join(formId(m.patternId), pointOf(p.base), s);
-    for (let i = 1; i < marks.length; i++) join(formId(marks[i - 1].patternId), formId(marks[i].patternId), s);
-    for (let i = 1; i < words.length; i++) join(pointOf(words[i - 1].base), pointOf(words[i].base), s);
-    sentences.push({ text: s.text, gloss: s.gloss, nodes: [...here] });
+    // In the order said; where a word and a way of saying begin together (갈까), the word comes first.
+    const inOrder = [...wordSpans, ...formSpans].sort((a, b) => a.start - b.start);
+    for (const id of new Set(inOrder.map((x) => x.id))) weight.set(id, (weight.get(id) ?? 0) + 1);
+    for (let i = 1; i < inOrder.length; i++) join(inOrder[i - 1], inOrder[i], s);
+    sentences.push({ id: s.id, text: s.text, gloss: s.gloss, path: withoutRepeats(inOrder.map((x) => x.id)) });
   }
 
-  // The learner's own sentences: which points and lines they have used. Words are found by how they were written in
-  // the rain, longest first, each place once.
+  // The learner's own sentences: which points and lines they have used. Words are found by their dictionary forms where
+  // the correction gave the sentence's pieces (먹었어 is 먹다, though the rain only had 먹어); otherwise by how they were
+  // written in the rain, longest first, each place once. Only points of the web count.
   const saidNodes = new Set<string>();
   const saidEdges = new Set<string>();
+  const saidPaths: NetSentence[] = [];
   const written = [...surfaces.keys()].sort((a, b) => b.length - a.length);
   for (const s of said) {
     const lower = s.text.toLowerCase();
+    const marks = s.marks.filter((m) => forms.has(m.patternId) && weight.has(formId(m.patternId)));
+    const formSpans = marks.map((m) => ({ id: formId(m.patternId), start: m.start, end: m.end }));
     const taken: { start: number; end: number; id: string }[] = [];
-    for (const w of written) {
-      for (let at = lower.indexOf(w); at !== -1; at = lower.indexOf(w, at + 1)) {
-        if (!taken.some((t) => at < t.end && at + w.length > t.start)) taken.push({ start: at, end: at + w.length, id: surfaces.get(w)! });
+    if (s.pieces?.length) {
+      for (const p of s.pieces) {
+        const ofForm = marks.some((m) => p.start >= m.start && p.end <= m.end && itsOwn.get(formId(m.patternId))?.has(p.base.toLowerCase()));
+        const id = pointOf(p.base);
+        if (p.kind === "word" && !ofForm && weight.has(id)) taken.push({ start: p.start, end: p.end, id });
+      }
+    } else {
+      for (const w of written) {
+        for (let at = lower.indexOf(w); at !== -1; at = lower.indexOf(w, at + 1)) {
+          if (!taken.some((t) => at < t.end && at + w.length > t.start)) taken.push({ start: at, end: at + w.length, id: surfaces.get(w)! });
+        }
       }
     }
     const words = taken.sort((a, b) => a.start - b.start).map((t) => t.id);
-    const fs = s.patternIds.filter((p) => forms.has(p) && weight.has(formId(p))).map(formId);
+    const fs = formSpans.map((f) => f.id);
     for (const id of [...words, ...fs]) saidNodes.add(id);
-    for (const f of fs) for (const w of words) saidEdges.add(edgeKey(f, w));
-    for (let i = 1; i < words.length; i++) if (words[i] !== words[i - 1]) saidEdges.add(edgeKey(words[i - 1], words[i]));
+    const path = withoutRepeats([...taken, ...formSpans].sort((a, b) => a.start - b.start).map((x) => x.id));
+    for (let i = 1; i < path.length; i++) saidEdges.add(edgeKey(path[i - 1], path[i]));
+    saidPaths.push({ id: null, text: s.text, gloss: s.gloss, path, sayingId: s.sayingId ?? null, at: s.at ?? null });
   }
 
+  const latest = new Set(saidPaths.slice(0, opts.keepSaid ?? 0).flatMap((s) => s.path));
   const kept = [...weight.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .sort((a, b) => Number(latest.has(b[0])) - Number(latest.has(a[0])) || b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, opts.maxNodes)
     .map(([id]) => id);
   const keep = new Set(kept);
+  const onlyKept = (s: NetSentence): NetSentence => ({ ...s, path: withoutRepeats(s.path.filter((id) => keep.has(id))) });
   const nodes: NetNode[] = kept.map((id) => {
     const isForm = id.startsWith("form:");
     const patternId = isForm ? id.slice(5) : null;
+    const word = mostCommon(oneWord.get(id) ?? []);
     return {
       id,
-      kind: isForm ? "form" : "word",
-      label: mostCommon(labels.get(id) ?? []) ?? id,
-      meaning: isForm ? (forms.get(patternId!) ?? null) : mostCommon(meanings.get(id) ?? []),
+      kind: isForm && word === null ? "form" : "word",
+      label: word ?? mostCommon(labels.get(id) ?? []) ?? id,
+      meaning: (isForm && word === null ? null : mostCommon(meanings.get(id) ?? [])) ?? (isForm ? (forms.get(patternId!) ?? null) : null),
       weight: weight.get(id) ?? 0,
       said: saidNodes.has(id),
       patternId,
@@ -182,8 +277,11 @@ export function buildNetwork(
         said: saidEdges.has(k),
         fresh: e.allFirst,
         daysAgo: Math.max(0, Math.floor((opts.now - e.lastAt) / DAY)),
+        phrase: e.phrase,
+        first: e.aFirst * 2 >= e.weight ? e.a : e.b,
       })),
-    sentences: sentences.map((s) => ({ ...s, nodes: s.nodes.filter((id) => keep.has(id)) })),
+    sentences: sentences.map(onlyKept),
+    said: saidPaths.map(onlyKept).filter((s) => s.path.length >= 2),
     pending: 0,
   };
 }
@@ -290,4 +388,91 @@ export function fitView(nodes: { x: number; y: number; r: number }[], width: num
   const minY = Math.min(...nodes.map((p) => p.y - p.r)), maxY = Math.max(...nodes.map((p) => p.y + p.r));
   const k = Math.min((width - 2 * margin) / Math.max(maxX - minX, 1), (height - 2 * margin) / Math.max(maxY - minY, 1), 1.6);
   return { k, x: width / 2 - ((minX + maxX) / 2) * k, y: height / 2 - ((minY + maxY) / 2) * k };
+}
+
+// ---- What the web says about the learner's own growth: nothing here is awarded, every item is something they said ----
+
+const pairs = (path: string[]) => path.slice(1).map((b, i) => [path[i], b] as const);
+const edgeOf = (net: Network) => {
+  const byKey = new Map(net.edges.map((e) => [edgeKey(e.a, e.b), e]));
+  return (a: string, b: string) => byKey.get(edgeKey(a, b)) ?? null;
+};
+
+/**
+ * あと一歩で言える文: a sentence the learner bathed in whose steps they have all said themselves but one. That one line is
+ * what is left between them and the whole sentence: something within reach, not a score. The longest such sentence
+ * (most steps already theirs), the latest bathed among equals; null when there is none.
+ */
+export function nearlySaid(net: Network): { sentence: NetSentence; a: string; b: string; phrase: string } | null {
+  const edge = edgeOf(net);
+  const label = new Map(net.nodes.map((n) => [n.id, n.label]));
+  let best: { sentence: NetSentence; a: string; b: string; phrase: string; steps: number } | null = null;
+  for (const sentence of net.sentences) {
+    const steps = pairs(sentence.path);
+    if (steps.length < 2 || steps.some(([a, b]) => !edge(a, b))) continue;
+    const left = steps.filter(([a, b]) => !edge(a, b)!.said);
+    if (left.length !== 1) continue;
+    const [a, b] = left[0];
+    if (!best || steps.length > best.steps) best = { sentence, a, b, phrase: edge(a, b)!.phrase ?? `${label.get(a)} ${label.get(b)}`, steps: steps.length };
+  }
+  return best ? { sentence: best.sentence, a: best.a, b: best.b, phrase: best.phrase } : null;
+}
+
+/**
+ * 何度も浴びて、まだ言っていない言い方: when no sentence is one step away, the line the learner has heard in the most
+ * sentences (two or more) and not yet said, with one of those sentences. Null when there is none.
+ */
+export function oftenHeard(net: Network): { sentence: NetSentence; a: string; b: string; phrase: string; times: number } | null {
+  const holds = (s: NetSentence, e: NetEdge) => pairs(s.path).some(([x, y]) => edgeKey(x, y) === edgeKey(e.a, e.b));
+  let best: { sentence: NetSentence; a: string; b: string; phrase: string; times: number } | null = null;
+  for (const e of net.edges) {
+    if (e.said || !e.phrase || e.weight < 2 || (best && e.weight <= best.times)) continue;
+    const sentence = net.sentences.find((s) => s.id && holds(s, e) && s.text.includes(e.phrase!));
+    if (sentence) best = { sentence, a: e.first, b: e.first === e.a ? e.b : e.a, phrase: e.phrase, times: e.weight };
+  }
+  return best;
+}
+
+/**
+ * さいきん言えるようになった: the lines the learner said for the first time, in a sentence of their own of the last `days`
+ * days (how the two points are said together), newest first, each leading to that sentence. A line already said in an
+ * older sentence is not new, however lately it was said again.
+ */
+export function latelySaid(net: Network, opts: { now: number; days?: number; max?: number }): { phrase: string; sayingId: string | null }[] {
+  const edge = edgeOf(net);
+  const since = opts.now - (opts.days ?? 14) * DAY;
+  const known = new Set<string>();
+  const firsts: { phrase: string; sayingId: string | null }[][] = [];
+  // Oldest first, so each line is found in the sentence that said it first.
+  for (const s of [...net.said].reverse()) {
+    const mine: { phrase: string; sayingId: string | null }[] = [];
+    for (const [a, b] of pairs(s.path)) {
+      const k = edgeKey(a, b);
+      if (known.has(k)) continue;
+      known.add(k);
+      const phrase = edge(a, b)?.phrase;
+      if (phrase && (s.at ?? 0) >= since) mine.push({ phrase, sayingId: s.sayingId ?? null });
+    }
+    firsts.unshift(mine);
+  }
+  const out: { phrase: string; sayingId: string | null }[] = [];
+  for (const x of firsts.flat()) if (!out.some((y) => y.phrase === x.phrase)) out.push(x);
+  return out.slice(0, opts.max ?? 3);
+}
+
+/**
+ * Where 言ってみる with a line leads (/app/me/say and its query): the bathed sentences the two points were said together
+ * in, how the line is said, and what the correction is told is being tried (the line's way of saying, or between two
+ * words the second one). Null when no such sentence is at hand.
+ */
+export function lineHref(net: Network, a: string, b: string, phrase: string): string | null {
+  const together = (s: NetSentence) => pairs(s.path).some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const ids = net.sentences.flatMap((s) => (s.id && together(s) ? [s.id] : [])).slice(0, 4);
+  const [first, second] = [a, b].map((id) => net.nodes.find((n) => n.id === id));
+  if (ids.length === 0 || !first || !second) return null;
+  const form = [first, second].find((n) => n.kind === "form") ?? [first, second].find((n) => n.patternId);
+  const query = new URLSearchParams({ s: ids.join(","), p: phrase });
+  if (form?.patternId) query.set("f", form.patternId);
+  else query.set("w", second.label);
+  return `/app/me/say?${query}`;
 }

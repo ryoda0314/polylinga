@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { requireUser } from "@/lib/auth";
+import { loadHome, NO_HOME } from "@/lib/home";
 import { getDict } from "@/lib/i18n";
 import { LANG_NATIVE_NAME, langClass } from "@/lib/langs";
 import { rainSoFar } from "@/lib/me";
@@ -9,6 +10,7 @@ import { pickMinnaCluster, reachedSomeone } from "@/lib/minna";
 import { readingFor } from "@/lib/reading";
 import { requireSettings } from "@/lib/settings";
 import { pickRain } from "@/lib/shower";
+import { memoName } from "@/lib/shower-core";
 import { ShowerPlayer } from "./_shower/ShowerPlayer";
 import { WordRain } from "./_shower/WordRain";
 import showerStyles from "./_shower/shower.module.css";
@@ -26,8 +28,9 @@ export default async function ShowerPage({ searchParams }: PageProps<"/app">) {
   // something else, and the question of when to bathe is left to the first rain of a sitting.
   const after = typeof params.after === "string" ? params.after : null;
   const afterWord = typeof params.after_word === "string" ? params.after_word : null;
-  // The day so far is read before this visit's rain is recorded: it says whether this is today's first rain.
-  const [first, reached, sofar, { data: memo }] = await Promise.all([
+  // The day so far is read before this visit's rain is recorded: it says whether this is today's first rain. The
+  // learner's own growth for the first screen is read beside the rain, and the rain falls without it if that fails.
+  const [first, reached, sofar, { data: memo }, home] = await Promise.all([
     source === "words"
       ? null
       : source === "minna"
@@ -36,8 +39,9 @@ export default async function ShowerPage({ searchParams }: PageProps<"/app">) {
     reachedSomeone(user.id, settings.reachedSeenAt),
     rainSoFar(user.id, settings.targetLang),
     source === "words"
-      ? supabase.from("pl_words").select("id, text, note").eq("user_id", user.id).eq("lang", settings.targetLang).limit(1000)
+      ? supabase.from("pl_words").select("id, text, note, base").eq("user_id", user.id).eq("lang", settings.targetLang).limit(1000)
       : { data: null },
+    source === "words" ? NO_HOME : loadHome(user.id, settings.targetLang, settings.nativeLang).catch(() => NO_HOME),
   ]);
 
   // On a wide screen the name and the language pair are in the column on the left.
@@ -60,18 +64,21 @@ export default async function ShowerPage({ searchParams }: PageProps<"/app">) {
           <Icon name="arrow" size={16} />
         </Link>
       )}
-      <nav className={showerStyles.sources} aria-label={t.shower.sourceLabel}>
-        <Link href="/app" className={showerStyles.source} aria-current={source === "library" ? "page" : undefined}>
-          {t.shower.sourceLibrary}
-        </Link>
-        <Link href="/app?rain=minna" className={showerStyles.source} aria-current={source === "minna" ? "page" : undefined}>
-          {t.shower.sourceMinna}
-        </Link>
-        <Link href="/app?rain=words" className={showerStyles.source} aria-current={source === "words" ? "page" : undefined}>
-          {t.shower.sourceWords}
-        </Link>
-      </nav>
     </>
+  );
+  // Which rain: under the first screen of ことのあめ and みんなの雨 (gone once the rain falls), above 単語の雨.
+  const sources = (
+    <nav className={showerStyles.sources} aria-label={t.shower.sourceLabel}>
+      <Link href="/app" className={showerStyles.source} aria-current={source === "library" ? "page" : undefined}>
+        {t.shower.sourceLibrary}
+      </Link>
+      <Link href="/app?rain=minna" className={showerStyles.source} aria-current={source === "minna" ? "page" : undefined}>
+        {t.shower.sourceMinna}
+      </Link>
+      <Link href="/app?rain=words" className={showerStyles.source} aria-current={source === "words" ? "page" : undefined}>
+        {t.shower.sourceWords}
+      </Link>
+    </nav>
   );
 
   if (source === "words") {
@@ -80,13 +87,13 @@ export default async function ShowerPage({ searchParams }: PageProps<"/app">) {
         {top}
         <div className={styles.body}>
           {head}
+          {sources}
           <WordRain
-            words={(memo ?? []).map((w) => ({
-              id: String(w.id),
-              text: String(w.text),
-              note: (w.note as string | null) ?? null,
-              reading: readingFor(String(w.text), settings.targetLang),
-            }))}
+            words={(memo ?? []).map((w) => {
+              // A noun typed bare falls with its article (der Hund).
+              const text = memoName(String(w.text), (w.base as string | null) ?? null, settings.targetLang);
+              return { id: String(w.id), text, note: (w.note as string | null) ?? null, reading: readingFor(text, settings.targetLang) };
+            })}
             native={settings.nativeLang}
             target={settings.targetLang}
             rate={settings.speechRate}
@@ -101,6 +108,8 @@ export default async function ShowerPage({ searchParams }: PageProps<"/app">) {
       key={source}
       top={top}
       head={head}
+      sources={sources}
+      home={home}
       initial={first}
       source={source}
       reached={reached}

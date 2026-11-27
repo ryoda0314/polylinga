@@ -9,10 +9,11 @@ import { approvedPatterns } from "@/lib/corpus";
 import { getDict } from "@/lib/i18n";
 import { isAccent, isLang, type Accent, type Lang } from "@/lib/langs";
 import { consume, LIMITS, refund } from "@/lib/metering";
-import { LAUNCH_NATIVE, LAUNCH_TARGETS, requireSettings } from "@/lib/settings";
+import { LAUNCH_NATIVE, requireSettings, targetsFor } from "@/lib/settings";
 import { heartShared, recordMinna, reportShared, shareCorrection } from "@/lib/minna";
 import { withdrawShared } from "@/lib/me";
 import { findMemoHits, recordCluster, recordWordCluster, sentencesWith } from "@/lib/shower";
+import { memoName, memoSpans } from "@/lib/shower-core";
 import { createAdminClient } from "@/lib/supabase/server";
 import { ensureClip } from "@/lib/tts";
 import { cleanUsername, USERNAME_MAX } from "@/lib/username";
@@ -131,8 +132,8 @@ export type WordState = { error: string | null; saved: string | null; wordId: st
 /**
  * メモする: a word the learner typed in themselves, with their guess at its meaning (note), or marked as one they could
  * not guess (予想できなかった: the button sends stuck=1; a guess written as well wins). Picked from a split sentence,
- * it keeps that piece's dictionary form, but only when they typed the piece or its form, so a word typed some other
- * way is not met by a form it does not have.
+ * it keeps that piece's dictionary form, but only when they typed the piece, its form, or a noun without the article
+ * it was picked with (Film for den Film, der Film), so a word typed some other way is not met by a form it does not have.
  */
 export async function saveWord(_prev: WordState, formData: FormData): Promise<WordState> {
   const settings = await requireSettings();
@@ -143,7 +144,8 @@ export async function saveWord(_prev: WordState, formData: FormData): Promise<Wo
   const stuck = formData.get("stuck") === "1" && !note;
   const from = cleanText(formData.get("from")).toLowerCase();
   const picked = cleanText(formData.get("base")).slice(0, 60);
-  const base = picked && [from, picked.toLowerCase()].includes(text.toLowerCase()) ? picked : null;
+  const fits = [from, picked.toLowerCase()].includes(text.toLowerCase()) || memoName(text, picked, settings.targetLang) === picked;
+  const base = picked && fits ? picked : null;
   const failed = (error: string) => ({ error, saved: null, wordId: null, stuck: false });
   if (!text) return failed(t.words.needWord);
   if (text.length > 40 || (note && note.length > 120)) return failed(t.words.tooLong);
@@ -178,6 +180,9 @@ export async function saveWord(_prev: WordState, formData: FormData): Promise<Wo
         .select("id")
         .single();
   if (error || !saved) return failed(t.words.failed);
+  // A guess for a word they could not guess before (浴びて分かるようになった語 on 浴びる). A write of its own, so the
+  // memo itself never depends on it.
+  if (existing?.stuck_at && note) await supabase.from("pl_words").update({ guessed_at: now }).eq("id", existing.id).eq("user_id", user.id);
 
   revalidatePath("/app/memo");
   return {
@@ -220,7 +225,10 @@ export async function updateWordNote(wordId: string, raw: string): Promise<{ err
   const { supabase, user } = await requireUser();
   const note = cleanText(raw) || null;
   if (note && note.length > 120) return { error: t.words.tooLong };
-  // A guess written now means they could make one after all.
+  // A guess written now means they could make one after all: kept as that (guessed_at) before stuck_at is cleared.
+  if (note) {
+    await supabase.from("pl_words").update({ guessed_at: new Date().toISOString() }).eq("id", wordId).eq("user_id", user.id).not("stuck_at", "is", null);
+  }
   const { error } = await supabase
     .from("pl_words")
     .update(note ? { note, stuck_at: null } : { note })
@@ -342,11 +350,12 @@ async function runCorrection(userId: string, saying: SayingRow, text: string): P
     console.error("[minna]", err),
   );
 
-  // A memo word that made it into the learner's own corrected sentence has been used.
-  const { data: words } = await admin.from("pl_words").select("id, text, uses").eq("user_id", userId).eq("lang", target);
+  // A memo word that made it into the learner's own corrected sentence has been used, whatever form it took there
+  // (the correction's own pieces give the dictionary forms).
+  const { data: words } = await admin.from("pl_words").select("id, text, base, uses").eq("user_id", userId).eq("lang", target);
   await Promise.all(
     (words ?? [])
-      .filter((w) => findMemoHits(result.corrected, [String(w.text)]).length > 0)
+      .filter((w) => memoSpans(result.corrected, result.parts ?? null, [{ text: String(w.text), base: w.base ?? null }]).length > 0)
       .map((w) => {
         const now = new Date().toISOString();
         return admin.from("pl_words").update({ uses: w.uses + 1, last_seen_at: now, last_met_at: now }).eq("id", w.id);
@@ -466,6 +475,11 @@ export async function tryAfterWord(word: string, material: TryMaterial, _prev: F
   return sayWithPattern({ word }, material, formData, RedirectType.replace);
 }
 
+/** ＋ on a line between two words in ことばの網: something said with the word; back returns to where it was written. */
+export async function tryWord(word: string, material: TryMaterial, _prev: FormState, formData: FormData): Promise<FormState> {
+  return sayWithPattern({ word }, material, formData, RedirectType.push);
+}
+
 /** "このかたちで言ってみる" in 自分: back from what they said returns to the pattern's page. */
 export async function tryPattern(patternId: string, material: TryMaterial, _prev: FormState, formData: FormData): Promise<FormState> {
   return sayWithPattern({ patternId }, material, formData, RedirectType.push);
@@ -569,7 +583,7 @@ export async function saveSettings(input: SettingsInput): Promise<SettingsState>
   const target = input?.targetLang;
   const accent = input?.accent;
   const rate = Number(input?.speechRate);
-  if (!isLang(target) || !LAUNCH_TARGETS.includes(target) || !isAccent(accent)) {
+  if (!isLang(target) || !targetsFor(user.email).includes(target) || !isAccent(accent)) {
     return { message: t.me.invalid, error: true };
   }
 

@@ -83,7 +83,7 @@ h1, h2, h3 { text-wrap: balance; }
 .t-ja { font-family: var(--font-ja); }
 .t-ko { font-family: var(--font-ko); }
 .t-zh { font-family: var(--font-zh); }
-.t-en { font-family: var(--font-en); }
+.t-en, .t-de, .t-fr, .t-ru { font-family: var(--font-en); }
 .mono { font-family: var(--font-mono); letter-spacing: 0.04em; }
 
 .sr-only {

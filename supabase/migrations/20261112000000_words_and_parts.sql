@@ -81,3 +81,6 @@ grant execute on function public.pl_log_word_rain(text, text, boolean) to authen
 
 -- A sentence said after ことばの雨 keeps the word it was said with, as one said after a way of saying keeps pattern_id.
 alter table public.pl_sayings add column if not exists word text;
+
+-- The API learns of the new table and columns at once (otherwise scripts/apply-parts.mjs may not find it for a while).
+notify pgrst, 'reload schema';

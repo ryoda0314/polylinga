@@ -3,12 +3,13 @@ import { loadPatterns } from "@/lib/admin-usage";
 import { num, percent } from "@/lib/admin-usage-core";
 import { getDict } from "@/lib/i18n";
 import { isLang, langClass, type Lang } from "@/lib/langs";
+import { LAUNCH_TARGETS, PREVIEW_TARGETS } from "@/lib/settings";
 import type { CSSProperties } from "react";
 import styles from "../usage.module.css";
 
 export const metadata = { title: "かたちごと" };
 
-const TARGETS: Lang[] = ["ko", "en", "zh"];
+const TARGETS: readonly Lang[] = [...LAUNCH_TARGETS, ...PREVIEW_TARGETS];
 
 function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;

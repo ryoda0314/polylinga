@@ -182,8 +182,11 @@ for (const file of files) {
 // Search embeddings for everything published here. A failure here leaves the content published;
 // `node --env-file=.env.local scripts/publish-reviewed.mjs` fills any missing embeddings later.
 async function embedAll(ids) {
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = (await supabase.from("pl_sentences").select("id, ja, en, ko, zh").in("id", ids.slice(i, i + 500))).data ?? [];
+  // 100 ids at a time: they go in the request's URL, and a few hundred make it too long for the API.
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from("pl_sentences").select("id, ja, en, ko, zh").in("id", ids.slice(i, i + 100));
+    if (error) throw new Error(error.message);
+    const chunk = data ?? [];
     const items = chunk.flatMap((s) => LANGS.map((lang) => ({ sentence_id: s.id, lang, text: s[lang] })));
     for (let j = 0; j < items.length; j += 100) {
       const batch = items.slice(j, j + 100);

@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { audioUrl } from "@/lib/audio";
 import { getSession } from "@/lib/auth";
-import type { Lang } from "@/lib/langs";
+import { SENTENCE_COLUMNS, type Lang } from "@/lib/langs";
 import { readingFor } from "@/lib/reading";
 import { findMemoHits, type Span } from "@/lib/shower-core";
 
@@ -44,6 +44,10 @@ function toSentence(row: Record<string, unknown>): Sentence {
     en: String(row.en),
     ko: String(row.ko),
     zh: String(row.zh),
+    // Written language by language: empty until this set has its text there.
+    de: (row.de as string | null) ?? "",
+    fr: (row.fr as string | null) ?? "",
+    ru: (row.ru as string | null) ?? "",
     zhPinyin: (row.zh_pinyin as string | null) ?? null,
   };
 }
@@ -70,7 +74,7 @@ export async function loadSentences(ids: string[], target: Lang, native: Lang): 
   if (ids.length === 0) return [];
   const supabase = await db();
   const [{ data: rows }, { data: markRows }] = await Promise.all([
-    supabase.from("pl_sentences").select("id, ja, en, ko, zh, zh_pinyin").in("id", ids),
+    supabase.from("pl_sentences").select(SENTENCE_COLUMNS).in("id", ids),
     supabase
       .from("pl_sentence_patterns")
       .select("sentence_id, pattern_id, lang, start_index, end_index")
@@ -168,7 +172,7 @@ const LOOK_LIMIT = 20;
 export async function lookUp(word: string, target: Lang, native: Lang): Promise<FoundSentence[]> {
   const needle = word.replace(/[%_\\]/g, (c) => `\\${c}`);
   const supabase = await db();
-  const columns = "id, ja, en, ko, zh, zh_pinyin";
+  const columns = SENTENCE_COLUMNS;
   const [{ data: inTarget }, { data: inNative }] = await Promise.all([
     supabase.from("pl_sentences").select(columns).ilike(target, `%${needle}%`).limit(LOOK_LIMIT),
     supabase.from("pl_sentences").select(columns).ilike(native, `%${needle}%`).limit(LOOK_LIMIT),

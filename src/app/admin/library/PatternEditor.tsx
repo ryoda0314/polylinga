@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { LANG_CODE_LABEL, LANGS, langClass, type Lang } from "@/lib/langs";
+import { LANG_CODE_LABEL, CORE_LANGS, langClass, type Lang } from "@/lib/langs";
 import styles from "../admin.module.css";
 import { updatePattern, type EditState } from "./actions";
 
@@ -27,7 +27,7 @@ export function PatternEditor({
           <span>例（「元 → 形」を「 · 」で区切る）</span>
           <input name="examples" defaultValue={pattern.examples ?? ""} className={langClass(pattern.lang)} />
         </label>
-        {LANGS.map((l) => (
+        {CORE_LANGS.map((l) => (
           <label key={l}>
             <span>説明（{LANG_CODE_LABEL[l]}話者向け）</span>
             <textarea name={`meaning_${l}`} defaultValue={pattern.meaning[l]} className={langClass(l)} rows={2} required />

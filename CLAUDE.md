@@ -12,7 +12,9 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
   `kn_hours`, `kn_ping`, `kn_hourly`, `kn_stats`, `kn_summary`) belong to the sister app ことのね (its usage counts; schema in that repo's `supabase/usage.sql`). Never touch the old tables
   or the old `tts-audio` bucket (the old app's cron empties it). Schema: `supabase/migrations/`.
 - AI (`src/lib/ai.ts`): OpenAI `gpt-6.1-sol` for corrections (one call per attempt, also returns which library patterns the
-  corrected sentence uses) and `text-embedding-3-small` for library sentences as they are published (nothing searches
+  corrected sentence uses, and its pieces with their dictionary forms, `result.parts`: by these the learner's own
+  sentence joins ことばの網 and counts memo words as used whatever form they took; older corrections without them fall
+  back to matching by spelling) and `text-embedding-3-small` for library sentences as they are published (nothing searches
   them at runtime since 自由に添削 replaced 書いてみる's hints). The one other runtime call
   is 詳しく解説 on a learner's own correction (`explainSentence`, action `explainCorrection`): each word with its plain
   meaning and its part of the translation, made only when they press the button and kept in
@@ -36,7 +38,8 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
 - Sign-in (`src/app/login/`): the Supabase project's mails, templates, Site URL and redirect list are the old app's, so
   ことのあめ does its own. Sign-up and a forgotten password make the link on the server (`generateLink`, the account
   unconfirmed until then) and send our mail through Resend (`src/lib/email.ts`), straight to `/auth/confirm`; counted as
-  `emails` (5 per address, 80 a day). Google is our own OAuth client via Google Identity Services and
+  `emails` (5 per address, 1000 a day: `PL_GLOBAL_EMAILS_PER_DAY`; Resend Pro has no daily limit; once the day's are gone the
+  forms say so and point to Google, and no account is made, `serviceFull`). Google is our own OAuth client via Google Identity Services and
   `signInWithIdToken` (`GoogleButton`), falling back to the shared redirect sign-in until `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is set.
   Supabase takes its tokens only once that ID is in the project's Google provider (Client IDs, comma-separated), after the
   old app's: the redirect sign-in uses the first one. Otherwise every Google sign-in fails ("Unacceptable audience").
@@ -65,16 +68,30 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
 - ことばの雨 (`pickRain` → `pickWordCluster`, `recordWordCluster`): every third library rain (`wordRainTurn`) is four
   sentences of different ways of saying that share a word, by its dictionary form in `pl_sentence_parts`; the shared
   part lit once asked is the word, named in the language learned. Words: due ones (`pl_word_exposures`, the same
-  spacing as patterns), then the learner's own words they could not guess, then `src/lib/rain-words.json` (words that go
-  with many ways of saying: 今日, 一緒に, まだ; not topics), only once the library has 4+ split sentences with them.
-  Sentences of ways of saying already bathed in come first, so the word is the one new thing. Logged per day in
+  spacing as patterns), then the learner's own, so what they met rains again before it is forgotten: words they could
+  not guess, words their 20 latest corrections fixed (`fixedWords`: the corrected sentence's `result.parts` that the
+  diff changed; a small piece goes with the word beside it, den → der Film; speakers left out), their memo words, the
+  latest first; then `src/lib/rain-words.json` (words that go with many ways of saying: 今日, 一緒に, まだ; not topics;
+  and the everyday verbs, 食べる, 行く), only once the library has 4+ split sentences with them (`pl_part_counts`,
+  any case). Sentences of ways of saying already bathed in come first, so the word is the one new thing. The first
+  time, the word keeps one form with its usual partner (`gatherForm`: Ich esse … ×4, Der Hund … ×4, 먹어 ×4), so there
+  is something to compare with; when it returns, or when it comes from a correction (the learner ran into another
+  form), one sentence per form it takes, then per form with the word said before it (`spreadForms`: isst, esse,
+  gegessen; den Film, der Film), so a verb is met changing in whole sentences side by side, never in a table. A
+  partner that changes the meaning (warten auf, 와 만나다) is a way of saying of its own. A German noun is lit with its
+  article (`withArticle`). The first screen says when the word is one they fixed or memoed (never which).
+  Logged per day in
   `pl_word_rain_days`; 言ってみる after it (`tryAfterWord`) keeps the word in `pl_sayings.word`, and its correction page
   shows the sentences and 次の雨 (`?after_word=`). When no word is ready, the rain is of a way of saying.
 - 語のまとまり (`pl_sentence_parts`, `partsOf`): each library sentence split into the pieces a learner picks out, with
   the dictionary form, kind (`function`: a small grammar piece, hard to guess by comparing), and per learner language
   its meaning in that sentence and its part of the translation. Prepared by Claude in batches, never at runtime (see
   Commands). The word sheet's chips come from it (the browser's Intl.Segmenter, which keeps Korean particles on their
-  nouns, only where a sentence is not split yet), and memo words are met by form (`memoSpans`: 먹다 picked from 먹을래
+  nouns, only where a sentence is not split yet). A German noun's dictionary form carries its article (der Hund), and
+  the noun goes with its partner everywhere (`articleBefore`): one chip with the article before it (den Film), named
+  with it in the memo field and the memo (`memoName`: typed bare, Hund shows as der Hund), lit with it in other
+  sentences. Conjugation and case are never shown as a list or explained: only met in sentences and in corrections.
+  Memo words are met by form (`memoSpans`: 먹다 picked from 먹을래
   is met in 먹었어). The word sheet asks for a guess (`pl_words.note`) or 予想できなかった (`stuck_at`); such a word rains
   first in ことばの雨, and its meaning here is shown only when the learner chooses 答え合わせ (`answered_at`). The memo's
   stages are はじめて → 前に見た → 使った (the 意味が分かる mark is gone), with a filter for words not guessed.
@@ -84,6 +101,17 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
   "enough for today", and coming back after 3+ days away is greeted (`rainSoFar` in me.ts). For train rides: sound and
   translation settings are kept on the device, a rain's clips are fetched before it falls, and half-written sentences
   are kept as drafts (`src/components/local.ts`).
+- 浴びる before the rain (`_shower/RainHome.tsx`, `src/lib/home.ts`): nothing that is the same every visit (no sky, no
+  雨が来ています). What this rain is to this learner (はじめてのかたち / N日ぶりのかたち, a memo word or a word they could
+  not guess coming with it, never naming the word ことばの雨 is about: that is for them to find; their cue; how a rain
+  works only in the first rains), the one button, then their own growth,
+  read from ことばの網 with no AI call, nothing of it awarded for opening the app: あと一歩で言える文 (`nearlySaid`: a
+  sentence bathed in whose steps they have all said but one, that step lit, ＋ → `/app/me/say`; without one, the line
+  heard in the most sentences and not said yet, `oftenHeard`), さいきん言えるようになった (`latelySaid`: lines their
+  sentences of the last 14 days said for the first time, each leading to its correction) and 浴びて分かるようになった語
+  (`pl_words.guessed_at`: a word once 予想できなかった that later got its guess; written apart from the memo's own
+  save, so the memo never depends on the column). Which rain (ことのあめ / みんなの雨 / 単語の雨) sits under it and is
+  gone once the rain falls. The rain is picked and falls even if this part fails to load.
 - 単語の雨 (`/app?rain=words`, `_shower/WordRain.tsx`): the third rain on 浴びる, also linked from メモ. The learner's memo
   words fall one at a time with what they wrote beside them, in a new order each round, until they stop it; read aloud by
   the browser's voice if they want, speed kept on the device, the screen kept awake while it runs. Nothing is asked or
@@ -114,13 +142,21 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
   screen; the author hears once that a sentence reached someone. A report hides the sentence at once (`pl_shared_reports`).
 - `src/lib/me.ts`: 自分, a place to look back (`/app/me`, settings on their own page `/app/me/settings`). The learner's
   own counts (never compared with anyone), then ことばの網 (`src/lib/network.ts` + pure `network-core.ts`, drawn by
-  `me/WordNetwork.tsx`): the words and ways of saying of the sentences they bathed in, joined where they came together
-  (a way of saying to each word of its sentence, each word to the next), thin when heard, solid when said in their own
+  `me/WordNetwork.tsx`): the words and ways of saying of the sentences they bathed in, joined where one is said right
+  after the other, so a line is something that can be said together (it keeps the phrase, 같이 먹어, and which comes
+  first) and a sentence is a way along the lines (`NetSentence.path`). That is what the web is for, and it is shown, not
+  only drawn: a sentence of the learner's own (or one bathed in) walks the web, its points lighting in the order they
+  are said, and a pressed point opens over the web with what is said before it on its left and after it on its right,
+  each line ending in its phrase (pressing one moves on to it). The points of their 4 latest sentences always stay in
+  the web. Lines are thin when heard, solid when said in their own
   corrected sentence, lit when first met today, fainter when not met for a while; all in the language learned (a way of
-  saying named by its part as it appears, and a word written just like it is that same point), meanings only when a
+  saying named by its part as it appears, 고 싶어). Which words are points: a word inside a way of saying's part in
+  every sentence of it is the way of saying itself (싶다 in 고 싶어); one that changes is what it is said with and stays
+  a point just before it (가다 in 갈까: 내일 → 가다 → ㄹ까). A way of saying made of one word (N + 먹어, in 3+ sentences)
+  is that word's point everywhere, shown as the word by its dictionary form (피자 → 먹다 → 고 싶어). Meanings only when a
   point is pressed. Drawn like Obsidian's graph: a live force layout (`simulate`, positions written to the SVG directly,
   not through React), points dragged, the web panned and zoomed (pinch; the wheel with ctrl on the page, plain in the
-  大きく見る full view), the hovered or pressed point lit with its neighbours, names only for the 14 points met most
+  大きく見る full view), the hovered point lit with its neighbours, names only for the 14 points met most
   until zoomed in. Sentences not split yet (語のまとまり) bring only their ways of saying. Then 日ごと (days with something in them, from `pl_rain_days`, which
   `pl_log_rain` fills as each rain finishes; days are in Japan time like the limits), かたち (patterns met, whether
   they used them; `/app/me/f/[id]` shows the lit part, their sentences with it and the ones they bathed in, and lets them
@@ -141,6 +177,13 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
   (corrections, memo words) falls back to pinyin-pro, which misreads polyphones such as 得・只・长.
 - `src/lib/metering.ts`: daily limits through `pl_consume_for` / `pl_refund_for`, callable by the service role only.
 - `src/lib/i18n/`: UI copy per learner language. Only `ja` exists; launch is Japanese speakers → ko / en / zh.
+- Languages learned (`src/lib/langs.ts`, `src/lib/settings.ts`): German, then French and Russian, are added one at a
+  time (`supabase/migrations/20261126000000_more_languages.sql`). Every library set is written in `CORE_LANGS` (ja, en,
+  ko, zh); a new language's `pl_sentences` column stays empty until `apply-lang` writes the set there, and its way of
+  saying rains only from the sentences marked in it. `PREVIEW_TARGETS` (now `de`) can be chosen by admins only, on
+  `/start` and in settings (`targetsFor`); move a language to `LAUNCH_TARGETS` once its opening and everyday ways of
+  saying have sentences, audio and 語のまとまり. Selects read every text column through `SENTENCE_COLUMNS`. Its beginner
+  order is its own list in steps.json (German starts as Korean does: everyday verbs in their plain form, Ich esse + N).
 - `src/app/app/`: the learner app — `/app` shower, `/app/write` 自由に添削 (history can be deleted: a saying takes its
   corrections and their みんなの雨 rows with it), `/app/s/[id]` a correction, `/app/memo` typed words (`/app/memo/look`
   例文から探す: library sentences containing a word typed in either language, `lookUp` in corpus.ts; no definitions),
@@ -186,6 +229,13 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
 - `node --env-file=.env.local scripts/prepare-pinyin.mjs` → check `scripts/library/work/pinyin/batch-*.json` by hand
   (corrections in `batch-*.out.json`) → `scripts/apply-pinyin.mjs [--dry-run]`: store checked pinyin for new sentences.
 - `node --env-file=.env.local scripts/apply-steps.mjs [--dry-run]`: store the beginner order of `scripts/library/steps.json`.
+  It stops if a language's `first` list names a function without a pattern in that language (a language being added:
+  run it once those are applied).
+- `node --env-file=.env.local scripts/prepare-lang.mjs --lang=de [--steps=first,basic] [function ids]` → write
+  `scripts/library/work/lang/<lang>/<id>.out.json` by hand (Claude: the function's way of saying in that language and each
+  set's sentence with its mark; rules ride in the work file) → `scripts/apply-lang.mjs --lang=de [ids] [--dry-run]`:
+  add a language learned to the sets the library already has. Then steps, plain, parts (`--langs=de`) and audio as for
+  the others.
 - `node --env-file=.env.local scripts/prepare-plain.mjs [--langs=ko,zh,en] [function ids]` → judge
   `scripts/library/work/plain/<lang>.json` by hand (`<lang>.out.json`) → `scripts/apply-plain.mjs [langs] [--dry-run]`:
   how plain each sentence is (default: each language's opening patterns); it lists patterns with too few plain ones.

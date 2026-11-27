@@ -91,6 +91,18 @@ const PICKS: Partial<Record<Lang, Pick>> = {
       parts: [["I want to", "〜したい", "たい"], ["see", "見る", "見"], ["a movie", "映画", "映画"], ["this weekend", "今週末", "週末"]],
     },
   },
+  de: {
+    rain: ["Ich will nach Korea.", "Ich will Erdbeeren essen.", "Ich will heute Abend Videospiele spielen.", "Ich will neue Schuhe kaufen."],
+    again: ["Ich will den Film heute Abend sehen.", "Ich will Gitarre lernen."],
+    memo: "heute Abend",
+    say: {
+      attempt: "Ich will am Wochenende Film sehen.",
+      corrected: "Ich will am Wochenende einen Film sehen.",
+      meaning: "週末、映画見たい。",
+      explanation: "「Film」（映画）の前に「einen」を付けます。数えられるものを一つ言うときは、ein や einen が付きます。",
+      parts: [["Ich will", "〜したい", "たい"], ["am Wochenende", "週末に", "週末"], ["einen Film", "映画", "映画"], ["sehen", "見る", "見"]],
+    },
+  },
 };
 
 /** Where `part` sits in `text` at or after `from`, or null. */

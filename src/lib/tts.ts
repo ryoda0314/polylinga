@@ -12,9 +12,19 @@ const PACE = "Say this the way a friend would in a relaxed chat, at a natural pa
 
 // Speech units per second. Above the range a clip sounds rushed (about the fastest tenth of the library's clips);
 // below it, it drags or something besides the sentence was read. Keep in step with scripts/generate-audio.mjs.
-const PACE_RANGE: Record<Lang, [number, number]> = { ko: [3, 6.5], zh: [2, 4.6], en: [1.5, 3.5], ja: [3, 9] };
+// German, French and Russian start from English's, adjusted for their word length; recheck them once their library has
+// clips.
+const PACE_RANGE: Record<Lang, [number, number]> = {
+  ko: [3, 6.5],
+  zh: [2, 4.6],
+  en: [1.5, 3.5],
+  ja: [3, 9],
+  de: [1.3, 3.2],
+  fr: [1.6, 3.8],
+  ru: [1.2, 3],
+};
 
-/** Syllables for Korean, characters for Chinese and Japanese, words for English. */
+/** Syllables for Korean, characters for Chinese and Japanese, words for the languages written with spaces. */
 function speechUnits(text: string, lang: Lang): number {
   if (lang === "ko") return (text.match(/[가-힣]/g) ?? []).length;
   if (lang === "zh") return (text.match(/[一-鿿]/g) ?? []).length;

@@ -107,9 +107,9 @@ export function WordDetail({
 
         <div className={styles.sheetWord}>
           <h2 id="word-detail-title" className={`${styles.big} ${langClass(target)}`}>
-            <SentenceText text={word.text} reading={word.reading} />
+            <SentenceText text={word.name} reading={word.reading} />
           </h2>
-          <SpeakButton text={word.text} lang={target} audio={null} rate={rate} size="lg" label={t.common.play} failedLabel={t.common.playFailed} />
+          <SpeakButton text={word.name} lang={target} audio={null} rate={rate} size="lg" label={t.common.play} failedLabel={t.common.playFailed} />
         </div>
 
         {/* How far it has grown, and what moves it on. */}

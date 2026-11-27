@@ -24,16 +24,29 @@
 .toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
 .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
 
-.intro { display: flex; flex-direction: column; gap: 20px; padding: 8px 0 24px; }
-/* Before the first tap: a little sky with the icon's rain falling on the sprout, then what is about to fall. */
-.introSky {
-  position: relative; overflow: hidden; height: 200px; border-radius: 16px; background: var(--surface);
-  display: flex; align-items: flex-end; justify-content: center;
+/* 浴びる before the rain (RainHome): what is about to fall and the one button, then the learner's own growth, and
+   the other rains quietly below. One column on a phone; the rain and the growth side by side on a wide screen. */
+.home { display: flex; flex-direction: column; gap: 28px; }
+.homeToday { display: flex; flex-direction: column; gap: 8px; }
+.homeMain { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.4; }
+.homeAgain { color: var(--again); }
+.homeDetail { margin: 0; font-size: 15px; line-height: 1.7; color: var(--ink-2); }
+.homeStart { margin-top: 12px; }
+.homeGrowth { display: flex; flex-direction: column; gap: 24px; }
+/* The one thing within reach: a sentence bathed in, its one step still to say lit, and the way to say it. */
+.nextCard { display: flex; flex-direction: column; gap: 6px; padding: 18px; background: var(--surface); border-radius: var(--radius); }
+.nextCard > p { margin: 0; }
+.nextCard > a { align-self: stretch; margin-top: 10px; background: var(--paper); }
+.nextText { margin: 0; font-size: 21px; font-weight: 500; line-height: 1.7; overflow-wrap: anywhere; }
+.homeList { display: flex; flex-direction: column; gap: 10px; }
+.homeChips { display: flex; flex-wrap: wrap; gap: 8px; }
+.homeChip {
+  min-height: 40px; display: inline-flex; align-items: center; padding: 0 14px; border: 1px solid var(--line-2);
+  border-radius: 999px; color: var(--ink); font-size: 16px; text-decoration: none;
 }
-.introSprout { position: relative; width: 80px; height: auto; margin-bottom: 14px; }
-.introText { display: flex; flex-direction: column; gap: 6px; }
-.introTitle { margin: 0; font-family: var(--font-mincho); font-size: 26px; font-weight: 700; letter-spacing: 0.04em; }
-.introMeta { margin: 0; font-size: 15px; color: var(--ink-2); }
+.homeLearned { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.homeLearned li { display: flex; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 18px; }
+.homeFoot .sources { margin-bottom: 0; }
 .lead { margin: 0; font-size: 15px; line-height: 1.8; color: var(--ink-2); }
 .empty { margin: 0; padding: 24px 0; font-size: 15px; line-height: 1.8; color: var(--muted); }
 
@@ -197,12 +210,15 @@
   .sentence { font-size: 26px; }
   .materialText { font-size: 22px; }
   .gloss { font-size: 15px; }
-  .introSky { height: 240px; }
   .backdrop { align-items: center; padding: 32px; }
   .sheet { border-radius: 16px; max-height: 84dvh; padding-bottom: 24px; }
 }
 
 @media (min-width: 1024px) {
+  .home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 40px 56px; align-items: start; }
+  .homeGrowth { grid-column: 2; grid-row: 1 / span 2; }
+  .homeFoot { grid-column: 1; grid-row: 2; }
+  .homeMain { font-size: 26px; }
   .wrap:has(> .rain) { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0 56px; align-items: start; }
   .rain { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .side { display: flex; flex-direction: column; gap: 20px; position: sticky; top: 32px; }

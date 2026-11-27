@@ -1,12 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { playToEnd, prefetchAudio, stopAudio } from "@/components/audio";
 import { Icon } from "@/components/Icon";
 import { usePref } from "@/components/local";
-import { Rain } from "@/components/Rain";
 import { SentenceText, type Highlight } from "@/components/SentenceText";
+import type { RainHomeData } from "@/lib/home";
 import { getDict } from "@/lib/i18n";
 import { langClass, type Lang } from "@/lib/langs";
 import type { ShowerCluster, ShowerSentence } from "@/lib/shower";
@@ -16,6 +15,7 @@ import { heartMinna, markReachedSeen, recordFinished, reportMinna } from "../act
 import app from "../app.module.css";
 import styles from "./shower.module.css";
 import { CuePrompt } from "./CuePrompt";
+import { RainHome } from "./RainHome";
 import { TryPage } from "./TryPage";
 import { WordSheet } from "./WordSheet";
 
@@ -33,11 +33,14 @@ function triedAt(state: unknown): string | null {
  * so the learner can compare them and find the common part. Nothing is explained until they ask, and then
  * only by lighting the matching parts of the sentence and its translation. The rain comes from the library, or (みんなの雨)
  * from other learners' corrected sentences, where the learner can say 「これ言いたかった」 or report one. The way on is
- * これで言ってみる: the next rain comes after the correction (its 次の雨).
+ * これで言ってみる: the next rain comes after the correction (its 次の雨). Before the first tap the page is RainHome:
+ * what is about to fall, and the learner's own growth.
  */
 export function ShowerPlayer({
   top,
   head,
+  sources,
+  home,
   initial,
   source,
   reached,
@@ -47,9 +50,13 @@ export function ShowerPlayer({
   target,
   rate,
 }: {
-  /** The page around the rain: the bar on a phone, then which rain and the way into the tutorial. 言ってみる replaces it. */
+  /** The page around the rain: the bar on a phone, then the way into the tutorial. 言ってみる replaces it. */
   top: ReactNode;
   head: ReactNode;
+  /** Which rain (ことのあめ, みんなの雨, 単語の雨): under the first screen, gone once the rain falls. */
+  sources: ReactNode;
+  /** The learner's own growth, shown before the rain (RainHome). */
+  home: RainHomeData;
   initial: ShowerCluster | null;
   source: "library" | "minna";
   /** One of the learner's own shared sentences has reached someone since they last heard. */
@@ -222,16 +229,16 @@ export function ShowerPlayer({
   );
   const reachedNote = reached ? <p className={styles.reached}>{t.shower.reached}</p> : null;
   if (!cluster) {
-    if (!minna) return page(<p className={styles.empty}>{t.shower.empty}</p>);
     return page(
       <div className={styles.wrap}>
-        {reachedNote}
-        <p className={styles.empty}>{t.shower.minnaEmpty}</p>
-        {sharing ? null : (
+        {minna ? reachedNote : null}
+        <p className={styles.empty}>{minna ? t.shower.minnaEmpty : t.shower.empty}</p>
+        {minna && !sharing ? (
           <Link href="/app/me" className={styles.shareHint}>
             {t.shower.minnaShareHint}
           </Link>
-        )}
+        ) : null}
+        {sources}
       </div>,
     );
   }
@@ -256,8 +263,6 @@ export function ShowerPlayer({
   // Memo words that turned up in this rain: meeting them again is the point, so say so.
   const wordsIn = (list: ShowerSentence[]) => [...new Set(list.flatMap((s) => s.memoHits.map((h) => s.text.slice(h.start, h.end))))];
   const metWords = wordsIn(visible);
-  // Before the first tap: what is about to fall (never what it has in common: that is for the learner to find).
-  const comingWords = wordsIn(cluster.sentences);
   const days = cluster.againDays && cluster.againDays >= 1 ? t.shower.againDays(cluster.againDays) : "";
   const badge = minna
     ? t.shower.minnaBadge(cluster.again)
@@ -269,31 +274,56 @@ export function ShowerPlayer({
         ? t.shower.again + days
         : t.shower.fresh;
 
+  const toggles = (
+    <div className={styles.toggles}>
+      <label className={styles.toggle}>
+        <input type="checkbox" checked={autoplay} onChange={(e) => switchAutoplay(e.target.checked)} />
+        {t.shower.autoplay}
+      </label>
+      <label className={styles.toggle}>
+        <input type="checkbox" checked={hideGloss} onChange={(e) => setHideGloss(e.target.checked)} />
+        {t.shower.hideGloss}
+      </label>
+    </div>
+  );
+
+  // Before the first tap: what is about to fall (never what it has in common: that is for the learner to find), and
+  // the learner's own growth. So before ことばの雨 its own word is not named among the memo words coming, memoed or not.
+  const ownWord = (s: ShowerSentence, h: { start: number; end: number }) =>
+    Boolean(cluster.word && s.mark && h.start < s.mark.end && h.end > s.mark.start);
+  if (shown === 0) {
+    return page(
+      <RainHome
+        rain={{
+          kind: minna ? "minna" : cluster.word ? "word" : "form",
+          again: cluster.again,
+          days: cluster.againDays,
+          count: cluster.sentences.length,
+          stuck: Boolean(cluster.stuck),
+          own: cluster.why === "fixed" || cluster.why === "memo" ? cluster.why : null,
+          memoWords: wordsIn(cluster.sentences.map((s) => ({ ...s, memoHits: s.memoHits.filter((h) => !ownWord(s, h)) }))),
+        }}
+        cue={habit.cue}
+        home={home}
+        above={
+          <>
+            {reachedNote}
+            {habit.back ? <p className={styles.welcome}>{cluster.again ? t.shower.welcomeBackAgain : t.shower.welcomeBack}</p> : null}
+          </>
+        }
+        toggles={toggles}
+        sources={sources}
+        onStart={start}
+        native={native}
+        target={target}
+      />,
+    );
+  }
+
   return page(
     <div className={styles.wrap}>
       {/* The rain itself: on a wide screen the left column, with the controls beside it. */}
       <div className={styles.rain}>
-      {shown === 0 ? (
-        <div className={styles.intro}>
-          <div className={styles.introSky} aria-hidden="true">
-            <Rain />
-            <Image src="/illustrations/sprout.png" alt="" width={80} height={138} className={styles.introSprout} priority />
-          </div>
-          <div className={styles.introText}>
-            <h2 className={styles.introTitle}>{t.shower.introTitle}</h2>
-            <p className={styles.introMeta}>
-              {minna ? t.shower.minnaIntro(cluster.sentences.length) : t.shower.introCount(cluster.sentences.length)}
-            </p>
-            {comingWords.length > 0 ? <p className={styles.memoNote}>{t.shower.introMemo(comingWords.join("・"))}</p> : null}
-            {habit.cue ? <p className={styles.cueLine}>{t.shower.cueLine(habit.cue)}</p> : null}
-          </div>
-          <p className={styles.lead}>{t.shower.lead}</p>
-          <button type="button" className="btn" onClick={start}>
-            <Icon name="shower" size={22} />
-            {t.shower.start}
-          </button>
-        </div>
-      ) : (
         <ol className={styles.list} aria-live="polite">
           {visible.map((s, i) => {
             const highlights: Highlight[] = [
@@ -347,7 +377,6 @@ export function ShowerPlayer({
             );
           })}
         </ol>
-      )}
 
       {metWords.length > 0 ? (
         <p className={styles.memoNote}>
@@ -355,7 +384,7 @@ export function ShowerPlayer({
         </p>
       ) : null}
 
-      {shown > 0 && !allShown && !autoplay ? (
+      {!allShown && !autoplay ? (
         <button type="button" className="btn-quiet" onClick={showNext}>
           {t.shower.next}
         </button>
@@ -366,21 +395,9 @@ export function ShowerPlayer({
       {/* What the rain is (badge, switches) and what to do after it: on a phone above and below the rain. */}
       <div className={styles.side}>
       {reachedNote}
-      {habit.back && shown === 0 ? (
-        <p className={styles.welcome}>{cluster.again ? t.shower.welcomeBackAgain : t.shower.welcomeBack}</p>
-      ) : null}
       <div className={styles.toolbar}>
         <span className={cluster.again ? styles.again : styles.fresh}>{badge}</span>
-        <div className={styles.toggles}>
-          <label className={styles.toggle}>
-            <input type="checkbox" checked={autoplay} onChange={(e) => switchAutoplay(e.target.checked)} />
-            {t.shower.autoplay}
-          </label>
-          <label className={styles.toggle}>
-            <input type="checkbox" checked={hideGloss} onChange={(e) => setHideGloss(e.target.checked)} />
-            {t.shower.hideGloss}
-          </label>
-        </div>
+        {toggles}
       </div>
 
       {allShown ? (

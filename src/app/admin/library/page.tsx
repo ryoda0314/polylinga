@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SentenceText } from "@/components/SentenceText";
-import { LANG_CODE_LABEL, LANGS, langClass, type Lang } from "@/lib/langs";
+import { LANG_CODE_LABEL, CORE_LANGS, langClass, type Lang } from "@/lib/langs";
 import { createAdminClient } from "@/lib/supabase/server";
 import styles from "../admin.module.css";
 import { approveFunction, setPatternStatus, setSentenceStatus } from "./actions";
@@ -82,7 +82,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/admin/li
     functions.find((fn) => fn.id === requested) ?? functions.find((fn) => drafts(fn.id) > 0) ?? functions[0];
 
   const fnPatterns = selected
-    ? LANGS.map((l) => patterns.find((p) => p.function_id === selected.id && p.lang === l)).filter(
+    ? CORE_LANGS.map((l) => patterns.find((p) => p.function_id === selected.id && p.lang === l)).filter(
         (p): p is PatternRow => !!p,
       )
     : [];
@@ -199,7 +199,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/admin/li
                     </span>
                   </div>
                   <div className={styles.lines}>
-                    {LANGS.map((l) => {
+                    {CORE_LANGS.map((l) => {
                       const m = own.find((x) => x.lang === l);
                       return (
                         <div key={l} className={styles.line}>
@@ -219,7 +219,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/admin/li
                     <SentenceEditor
                       sentence={s}
                       marks={Object.fromEntries(
-                        LANGS.map((l) => {
+                        CORE_LANGS.map((l) => {
                           const m = own.find((x) => x.lang === l);
                           return [l, m ? s[l].slice(m.start_index, m.end_index) : ""];
                         }),

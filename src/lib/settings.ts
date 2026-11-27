@@ -1,7 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { isAccent, isLang, type Accent, type Lang } from "@/lib/langs";
 
 export type Settings = {
@@ -24,9 +24,20 @@ export type Settings = {
 // Launch scope: Japanese speakers learning Korean, English or Chinese.
 export const LAUNCH_NATIVE: Lang = "ja";
 export const LAUNCH_TARGETS: readonly Lang[] = ["ko", "en", "zh"];
+/**
+ * Languages learned whose library is still being written (German, then French and Russian, one at a time): offered
+ * to admins only, so they can try them in the real app. Move one to LAUNCH_TARGETS once its opening and everyday ways
+ * of saying have their sentences, audio and 語のまとまり.
+ */
+export const PREVIEW_TARGETS: readonly Lang[] = ["de"];
 
-export function isLaunchPair(native: unknown, target: unknown): boolean {
-  return native === LAUNCH_NATIVE && isLang(target) && LAUNCH_TARGETS.includes(target);
+/** The languages this account may learn: the launched ones, and those in preview for admins. */
+export function targetsFor(email: string | null | undefined): readonly Lang[] {
+  return isAdmin(email) ? [...LAUNCH_TARGETS, ...PREVIEW_TARGETS] : LAUNCH_TARGETS;
+}
+
+export function isLaunchPair(native: unknown, target: unknown, email?: string | null): boolean {
+  return native === LAUNCH_NATIVE && isLang(target) && targetsFor(email).includes(target);
 }
 
 /** The learner's settings, or null before they have chosen a language. */
@@ -37,7 +48,7 @@ export const getSettings = cache(async (): Promise<Settings | null> => {
     .select("native_lang, target_lang, accent, speech_rate, share_rain, reached_seen_at, rain_cue, rain_cue_asked, tutorial_seen_at")
     .eq("user_id", user.id)
     .maybeSingle();
-  if (!data || !isLaunchPair(data.native_lang, data.target_lang)) return null;
+  if (!data || !isLaunchPair(data.native_lang, data.target_lang, user.email)) return null;
   return {
     nativeLang: data.native_lang as Lang,
     targetLang: data.target_lang as Lang,

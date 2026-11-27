@@ -94,6 +94,131 @@ export function memoSpans(text: string, parts: BasedSpan[] | null, words: { text
   return out;
 }
 
+/** The word written just before a place in a sentence (spaced languages), or "" at its start. */
+export function wordBefore(text: string, at: number): string {
+  return text.slice(0, at).trimEnd().match(/[\p{L}\p{M}\p{N}'’-]+$/u)?.[0] ?? "";
+}
+
+/**
+ * ことばの雨's sentences once the word has been met with its partner (it returns, or a correction of the learner's fixed
+ * it), from candidates already in rain order: first one for each form the word takes there (esse, isst, gegessen), then
+ * one for each form with what is said with it (den Film, der Film), then the rest in order; shown in rain order again.
+ * So a word that changes is met in as many of its forms as the library has, each in a whole sentence beside the
+ * others, never cut out into a list.
+ */
+export function spreadForms<T>(ordered: T[], keys: ((c: T) => string)[], size: number): T[] {
+  const chosen: T[] = [];
+  for (const key of keys) {
+    const taken = new Set(chosen.map(key));
+    for (const c of ordered) {
+      if (chosen.length >= size) break;
+      if (chosen.includes(c) || taken.has(key(c))) continue;
+      taken.add(key(c));
+      chosen.push(c);
+    }
+  }
+  for (const c of ordered) {
+    if (chosen.length >= size) break;
+    if (!chosen.includes(c)) chosen.push(c);
+  }
+  return chosen.sort((a, b) => ordered.indexOf(a) - ordered.indexOf(b));
+}
+
+/**
+ * A word's first ことばの雨, from candidates already in rain order: its sentences in one form with one partner (ich esse
+ * …, der Hund …), so what is met first is the word with what it usually goes with, and the sentences change around it.
+ * That form is `prefer` when two or more sentences have it (a noun's name, der Hund), otherwise the commonest (the
+ * earliest in order on a tie); the rest fill up in order. Its other forms come when it returns (spreadForms).
+ */
+export function gatherForm<T>(ordered: T[], key: (c: T) => string, size: number, prefer: string | null = null): T[] {
+  const count = new Map<string, number>();
+  for (const c of ordered) count.set(key(c), (count.get(key(c)) ?? 0) + 1);
+  let top = prefer !== null && (count.get(prefer) ?? 0) >= 2 ? prefer : null;
+  if (top === null) for (const [k, n] of count) if (top === null || n > count.get(top)!) top = k;
+  const chosen = ordered.filter((c) => key(c) === top).slice(0, size);
+  for (const c of ordered) {
+    if (chosen.length >= size) break;
+    if (!chosen.includes(c)) chosen.push(c);
+  }
+  return chosen.sort((a, b) => ordered.indexOf(a) - ordered.indexOf(b));
+}
+
+/** Who is speaking or spoken to: fixed often (a missing ich), but nothing to meet again in sentences of their own. */
+const PERSONS: Record<string, string[]> = {
+  de: ["ich", "du", "er", "sie", "es", "wir", "ihr", "man", "mich", "dich", "mir", "dir", "uns", "euch"],
+  en: ["i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us", "them"],
+  fr: ["je", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "me", "te", "moi", "toi"],
+  ru: ["я", "ты", "он", "она", "оно", "мы", "вы", "они"],
+  ko: ["나", "너", "저", "우리"],
+  zh: ["我", "你", "他", "她", "它", "我们", "你们", "他们"],
+};
+
+/**
+ * The words a correction fixed, by their dictionary form, to rain again before they are forgotten: each piece of the
+ * corrected sentence that was changed or added (`added`, from diffRanges). A small piece (den for der, 를 for 가) goes
+ * with the word beside it, which is what is met again: the noun after it in a spaced language (den Film), the word
+ * before it otherwise (친구를). Speakers (ich, 我) are left out.
+ */
+export function fixedWords(added: Span[], parts: (BasedSpan & { kind: string })[], lang: string): string[] {
+  const out: string[] = [];
+  const persons = new Set(PERSONS[lang] ?? []);
+  const keep = (base: string) => {
+    const k = base.toLowerCase();
+    if (!persons.has(k) && !out.some((o) => o.toLowerCase() === k)) out.push(base);
+  };
+  const after = lang === "en" || lang === "de" || lang === "fr" || lang === "ru";
+  parts.forEach((p, i) => {
+    if (!added.some((a) => a.start < p.end && a.end > p.start)) return;
+    if (p.kind !== "function") return keep(p.base);
+    const partner = parts[after ? i + 1 : i - 1];
+    if (partner && partner.kind !== "function") keep(partner.base);
+  });
+  return out;
+}
+
+/** Languages whose nouns are named with their article (der Hund): the noun's dictionary form starts with it. */
+const ARTICLE_NOUN: Record<string, RegExp> = { de: /^(der|die|das) \S/ };
+/**
+ * What may stand right before such a noun as its article, by its dictionary form: der, ein, kein, mein … (any case of
+ * them), or a preposition fused with one (zum = zu dem, ins = in das).
+ */
+const ARTICLE_BEFORE: Record<string, RegExp> = {
+  de: /^(der|ein|kein|mein|dein|unser|euer|dieser|jeder|welcher)$|^\S+ (der|das|dem)$/i,
+};
+
+/** Whether a dictionary form is a noun named with its article (der Hund). */
+export function isArticleNoun(base: string, lang: string): boolean {
+  return ARTICLE_NOUN[lang]?.test(base) ?? false;
+}
+
+/**
+ * Where a noun begins together with its article, when the piece right before it is one (den Film, zum Bahnhof): the
+ * article is the noun's partner, shown and lit with it. Null when the noun stands without one.
+ */
+export function articleBefore(text: string, parts: (BasedSpan & { kind?: string })[], index: number, lang: string): number | null {
+  const noun = parts[index];
+  const prev = parts[index - 1];
+  if (!noun || !prev || !isArticleNoun(noun.base, lang)) return null;
+  if (!ARTICLE_BEFORE[lang].test(prev.base) || text.slice(prev.end, noun.start).trim() !== "") return null;
+  return prev.start;
+}
+
+/** Where a piece is lit, taking in its article when it is a noun with one right before it (den Film). */
+export function withArticle(text: string, parts: (BasedSpan & { kind?: string })[], span: Span, lang: string): Span {
+  const i = parts.findIndex((p) => p.start === span.start && p.end === span.end);
+  const start = i >= 0 ? articleBefore(text, parts, i, lang) : null;
+  return start === null ? span : { start, end: span.end };
+}
+
+/**
+ * How a memo word is named: as the learner typed it, except a noun typed bare (Hund) that was picked from a sentence,
+ * which is named with its article (der Hund), its partner.
+ */
+export function memoName(text: string, base: string | null, lang: string): string {
+  if (!base || !isArticleNoun(base, lang)) return text;
+  return base.slice(base.indexOf(" ") + 1).toLowerCase() === text.trim().toLowerCase() ? base : text;
+}
+
 /** What a rain is keyed by in the browser's history and in drafts: its pattern, or for ことばの雨 its word. */
 export function rainKey(rain: { patternId: string; word: string | null }): string {
   return rain.word ? `word:${rain.word}` : rain.patternId;

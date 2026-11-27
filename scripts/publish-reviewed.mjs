@@ -61,13 +61,18 @@ const have = new Set((embedded ?? []).map((e) => `${e.sentence_id}:${e.lang}`));
 const items = (approved ?? []).flatMap((s) =>
   LANGS.filter((l) => !have.has(`${s.id}:${l}`)).map((lang) => ({ sentence_id: s.id, lang, text: s[lang] })),
 );
-for (let i = 0; i < items.length; i += 200) {
-  const batch = items.slice(i, i + 200);
+// 50 at a time, retried: writing into the vector index is slow enough that 200 rows hit the statement timeout.
+for (let i = 0; i < items.length; i += 50) {
+  const batch = items.slice(i, i + 50);
   const res = await openai.embeddings.create({ model: EMBEDDING_MODEL, input: batch.map((b) => b.text) });
   const vectors = res.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
-  const { error } = await supabase
-    .from("pl_sentence_embeddings")
-    .upsert(batch.map((b, j) => ({ sentence_id: b.sentence_id, lang: b.lang, embedding: vectors[j] })));
-  if (error) throw new Error(error.message);
+  for (let attempt = 1; ; attempt++) {
+    const { error } = await supabase
+      .from("pl_sentence_embeddings")
+      .upsert(batch.map((b, j) => ({ sentence_id: b.sentence_id, lang: b.lang, embedding: vectors[j] })));
+    if (!error) break;
+    if (attempt === 3) throw new Error(error.message);
+    await new Promise((r) => setTimeout(r, 3000 * attempt));
+  }
 }
 console.log(`published ${okPatterns.length} patterns and ${okSentences.length} sentence sets; ${items.length} new embeddings`);

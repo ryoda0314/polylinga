@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { LANG_CODE_LABEL, LANGS, langClass, type Lang } from "@/lib/langs";
+import { LANG_CODE_LABEL, CORE_LANGS, langClass, type Lang } from "@/lib/langs";
 import styles from "../admin.module.css";
 import { updateSentence, type EditState } from "./actions";
 
@@ -21,7 +21,7 @@ export function SentenceEditor({
     <details className={styles.editor}>
       <summary className={styles.small}>編集</summary>
       <form action={action} className={styles.editForm}>
-        {LANGS.map((l) => (
+        {CORE_LANGS.map((l) => (
           <fieldset key={l} className={styles.editRow}>
             <legend className="mono">{LANG_CODE_LABEL[l]}</legend>
             <label>

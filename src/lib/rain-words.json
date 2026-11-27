@@ -1,5 +1,6 @@
 {
-  "ko": ["오늘", "내일", "어제", "지금", "매일", "같이", "일찍", "다시", "잠깐", "아직", "먼저", "진짜", "너무", "좀", "벌써", "그냥", "많이", "왜", "새로", "다음"],
-  "zh": ["今天", "明天", "昨天", "现在", "每天", "一起", "早", "再", "一下", "还", "先", "真的", "太", "已经", "为什么", "新"],
-  "en": ["today", "tomorrow", "tonight", "yesterday", "now", "together", "here", "again", "still", "already", "really", "just", "first", "why", "new"]
+  "ko": ["오늘", "먹다", "내일", "가다", "어제", "보다", "지금", "마시다", "매일", "자다", "같이", "사다", "일찍", "만나다", "다시", "하다", "잠깐", "아직", "먼저", "진짜", "너무", "좀", "벌써", "그냥", "많이", "왜", "새로", "다음"],
+  "zh": ["今天", "吃", "明天", "去", "昨天", "看", "现在", "喝", "每天", "买", "一起", "见", "早", "做", "再", "睡觉", "一下", "还", "先", "真的", "太", "已经", "为什么", "新"],
+  "en": ["today", "eat", "tomorrow", "go", "tonight", "play", "yesterday", "watch", "now", "take", "together", "get", "here", "again", "still", "already", "really", "just", "first", "why", "new"],
+  "de": ["heute", "essen", "morgen", "gehen", "heute Abend", "trinken", "gestern", "machen", "jetzt", "fahren", "zusammen", "kommen", "hier", "kaufen", "wieder", "schlafen", "noch", "treffen", "schon", "sein", "kurz", "haben", "mal", "können", "neu", "wollen", "gut", "viel"]
 }

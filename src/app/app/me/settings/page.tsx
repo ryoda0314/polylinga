@@ -3,7 +3,7 @@ import { Icon } from "@/components/Icon";
 import { requireUser } from "@/lib/auth";
 import { getDict } from "@/lib/i18n";
 import { LANG_NATIVE_NAME } from "@/lib/langs";
-import { LAUNCH_TARGETS, requireSettings } from "@/lib/settings";
+import { requireSettings, targetsFor } from "@/lib/settings";
 import { USERNAME_MAX } from "@/lib/username";
 import { signOut } from "../../actions";
 import styles from "../../app.module.css";
@@ -27,7 +27,7 @@ export default async function SettingsPage() {
       <div className={`${styles.bodyTight} ${styles.narrow}`}>
         <SettingsForm
           settings={settings}
-          targets={LAUNCH_TARGETS.map((l) => ({ value: l, label: `${t.start.targets[l]}（${LANG_NATIVE_NAME[l]}）` }))}
+          targets={targetsFor(user.email).map((l) => ({ value: l, label: `${t.start.targets[l]}（${LANG_NATIVE_NAME[l]}）` }))}
           labels={{
             autosave: t.me.autosave,
             native: t.me.native,

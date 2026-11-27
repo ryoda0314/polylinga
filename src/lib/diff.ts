@@ -1,14 +1,16 @@
 export type Range = { start: number; end: number };
-export type DiffLang = "ja" | "en" | "ko" | "zh";
+// No imports: the tests load this file straight into node. Keep in step with Lang and spacedLang in langs.ts.
+export type DiffLang = "ja" | "en" | "ko" | "zh" | "de" | "fr" | "ru";
+const spacedLang = (lang: DiffLang) => lang === "en" || lang === "de" || lang === "fr" || lang === "ru";
 
 type Token = { text: string; start: number };
 
-// English is compared word by word so a changed word is highlighted whole ("go" → "went"),
-// the other languages character by character (가을래 → 갈래 shows the one syllable that changed).
+// English, German, French and Russian are compared word by word so a changed word is highlighted whole ("go" → "went",
+// "gehe" → "ging"), the other languages character by character (가을래 → 갈래 shows the one syllable that changed).
 function tokenize(text: string, lang: DiffLang): Token[] {
   const tokens: Token[] = [];
-  if (lang === "en") {
-    for (const m of text.matchAll(/[A-Za-z0-9'’-]+|\s+|[^A-Za-z0-9'’\s-]/g)) {
+  if (spacedLang(lang)) {
+    for (const m of text.matchAll(/[\p{L}\p{M}\p{N}'’-]+|\s+|[^\p{L}\p{M}\p{N}'’\s-]/gu)) {
       tokens.push({ text: m[0], start: m.index ?? 0 });
     }
     return tokens;

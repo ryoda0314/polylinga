@@ -5,7 +5,10 @@ export const STAGES: Stage[] = ["new", "seen", "used"];
 
 export type MemoWord = {
   id: string;
+  /** As the learner typed it. */
   text: string;
+  /** As it is shown: what they typed, a bare noun with its article (Hund → der Hund: memoName). */
+  name: string;
   note: string | null;
   memoCount: number;
   encounters: number;

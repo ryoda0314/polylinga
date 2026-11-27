@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { embedMany } from "@/lib/ai";
 import { requireAdmin } from "@/lib/auth";
-import { LANGS, type Lang } from "@/lib/langs";
+import { CORE_LANGS, type Lang } from "@/lib/langs";
 import { createAdminClient } from "@/lib/supabase/server";
 
 type Status = "draft" | "approved" | "rejected";
@@ -13,7 +13,7 @@ async function embedSentences(ids: string[]) {
   const admin = createAdminClient();
   const { data } = await admin.from("pl_sentences").select("id, ja, en, ko, zh").in("id", ids);
   const items = (data ?? []).flatMap((s) =>
-    LANGS.map((lang) => ({ sentence_id: s.id as string, lang, text: (s as Record<Lang, string>)[lang] })),
+    CORE_LANGS.map((lang) => ({ sentence_id: s.id as string, lang, text: (s as Record<string, string>)[lang] })),
   );
   const vectors = await embedMany(items.map((i) => i.text));
   const { error } = await admin
@@ -65,7 +65,7 @@ export async function updateSentence(id: string, _prev: EditState, formData: For
 
   const texts = {} as Record<Lang, string>;
   const rows: { sentence_id: string; pattern_id: string; lang: Lang; start_index: number; end_index: number }[] = [];
-  for (const lang of LANGS) {
+  for (const lang of CORE_LANGS) {
     const text = String(formData.get(`text_${lang}`) ?? "").trim();
     const mark = String(formData.get(`mark_${lang}`) ?? "").trim();
     if (!text) return { error: `${lang.toUpperCase()} の文が空です。`, saved: false };
@@ -93,9 +93,9 @@ export async function updatePattern(id: string, _prev: EditState, formData: Form
   await requireAdmin();
   const form = String(formData.get("form") ?? "").trim();
   const examples = String(formData.get("examples") ?? "").trim();
-  const meaning = Object.fromEntries(LANGS.map((l) => [l, String(formData.get(`meaning_${l}`) ?? "").trim()]));
+  const meaning = Object.fromEntries(CORE_LANGS.map((l) => [l, String(formData.get(`meaning_${l}`) ?? "").trim()]));
   if (!form) return { error: "かたちが空です。", saved: false };
-  if (LANGS.some((l) => !meaning[l])) return { error: "説明は4言語とも必要です。", saved: false };
+  if (CORE_LANGS.some((l) => !meaning[l])) return { error: "説明は4言語とも必要です。", saved: false };
   const { error } = await createAdminClient()
     .from("pl_patterns")
     .update({ form, examples: examples || null, meaning })

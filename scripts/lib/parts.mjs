@@ -27,6 +27,11 @@ export const RULES = {
     "Never group a preposition or an article with the words after it: at | the | station, on | my | phone | too, in | the | fridge, How | was. A phrasal verb split by its object becomes separate parts (pick | me | up), the verb's base being the whole phrasal verb (pick up).",
     "The base is the dictionary form (saw → see, pictures → picture, better → good); for a contraction, its full form (don't → do not).",
   ],
+  de: [
+    ...COMMON,
+    "One word per part, except a fixed expression that means one thing as a whole (zu Hause, ein bisschen, gar nicht, Lust haben is NOT one: Lust | haben). Never group an article or a preposition with the noun after it (in | den | Park); a contraction of the two stays one part (im, zum, beim → in dem, zu dem, bei dem).",
+    "A separable verb's prefix at the end of the clause is its own part, and both parts take the whole verb as base (Ich | rufe | dich | später | an → anrufen for rufe and an). A Partizip II's base is its verb (gegessen → essen); a noun's base is its nominative singular with its article (Äpfel → der Apfel); an adjective's its plain form (großen → groß).",
+  ],
 };
 
 /** The answer a batch expects in <batch>.out.json, as the batch file states it. */

@@ -52,7 +52,7 @@ export function MemoBoard({ words, native, target, rate }: { words: MemoWord[]; 
   );
   const q = query.trim().toLowerCase();
   const shown = words.filter(
-    (w) => (stage === "all" || (stage === "stuck" ? w.stuck : w.stage === stage)) && (!q || w.text.toLowerCase().includes(q) || (w.note ?? "").toLowerCase().includes(q)),
+    (w) => (stage === "all" || (stage === "stuck" ? w.stuck : w.stage === stage)) && (!q || w.name.toLowerCase().includes(q) || (w.note ?? "").toLowerCase().includes(q)),
   );
   const open = words.find((w) => w.id === openId) ?? null;
 
@@ -72,9 +72,9 @@ export function MemoBoard({ words, native, target, rate }: { words: MemoWord[]; 
           <h2 className="label">{t.words.recent}</h2>
           <div className={styles.recent}>
             {recent.map((w) => (
-              <button key={w.id} type="button" className={styles.recentCard} onClick={() => setOpenId(w.id)} aria-label={t.words.open(w.text)}>
+              <button key={w.id} type="button" className={styles.recentCard} onClick={() => setOpenId(w.id)} aria-label={t.words.open(w.name)}>
                 <span className={`${styles.recentWord} ${langClass(target)}`}>
-                  <SentenceText text={w.text} reading={w.reading} />
+                  <SentenceText text={w.name} reading={w.reading} />
                 </span>
                 <span className={styles.recentWhen}>{t.words.daysAgo(w.metDaysAgo ?? 0)}</span>
                 <Gauge stage={w.stage} label={t.words.stages[w.stage]} />
@@ -123,11 +123,11 @@ export function MemoBoard({ words, native, target, rate }: { words: MemoWord[]; 
           <ul className={styles.list}>
             {shown.map((w) => (
               <li key={w.id}>
-                <button type="button" className={styles.row} onClick={() => setOpenId(w.id)} aria-label={t.words.open(w.text)}>
+                <button type="button" className={styles.row} onClick={() => setOpenId(w.id)} aria-label={t.words.open(w.name)}>
                   <span className={styles.rowText}>
                     <Gauge stage={w.stage} label={t.words.stages[w.stage]} />
                     <span className={`${styles.word} ${langClass(target)}`}>
-                      <SentenceText text={w.text} reading={w.reading} />
+                      <SentenceText text={w.name} reading={w.reading} />
                     </span>
                     {w.note ? <span className={`${styles.note} ${langClass(native)}`}>{w.note}</span> : null}
                     {w.stuck ? <span className={styles.stuckTag}>{w.answered ? t.words.answered : t.words.stuck}</span> : null}

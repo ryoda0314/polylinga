@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { audioUrl, clipExists, storeClip } from "@/lib/audio";
 import { getSession } from "@/lib/auth";
-import { isLang, type Lang } from "@/lib/langs";
+import { isLang, SENTENCE_TEXT_COLUMNS, type Lang } from "@/lib/langs";
 import { consume, refund } from "@/lib/metering";
 import { createAdminClient } from "@/lib/supabase/server";
 import { synthesize } from "@/lib/tts";
@@ -51,9 +51,9 @@ export async function GET(request: NextRequest) {
     const requested = params.get("lang");
     if (isLang(requested)) {
       // RLS: approved sentences only.
-      const { data } = await supabase.from("pl_sentences").select("ja, en, ko, zh").eq("id", sentenceId).maybeSingle();
+      const { data } = await supabase.from("pl_sentences").select(SENTENCE_TEXT_COLUMNS).eq("id", sentenceId).maybeSingle();
       if (data) {
-        text = (data as Record<Lang, string>)[requested];
+        text = (data as Record<string, string | null>)[requested] ?? null;
         lang = requested;
       }
     }

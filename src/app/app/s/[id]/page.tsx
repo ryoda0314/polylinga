@@ -16,7 +16,7 @@ import { sharedSentences } from "@/lib/minna";
 import { readingFor } from "@/lib/reading";
 import { requireSettings } from "@/lib/settings";
 import { partsOf, type ShowerSentence } from "@/lib/shower";
-import { findMemoHits } from "@/lib/shower-core";
+import { findMemoHits, withArticle } from "@/lib/shower-core";
 import { Material } from "../../_shower/Material";
 import { correctSaying } from "../../actions";
 import styles from "../../app.module.css";
@@ -282,7 +282,8 @@ async function triedWithWord(matches: Match[], word: string, target: Lang, nativ
       gloss: s.gloss,
       reading: s.reading,
       audio: s.audio,
-      mark: piece ? { start: piece.start, end: piece.end } : null,
+      // A noun lit with its article, as it fell (den Film).
+      mark: piece && own ? withArticle(s.text, own, { start: piece.start, end: piece.end }, target) : null,
       glossMark: piece?.gloss ?? null,
       seenBefore: true,
       memoHits: [],

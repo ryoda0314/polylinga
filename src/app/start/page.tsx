@@ -4,14 +4,14 @@ import { Rain } from "@/components/Rain";
 import { requireUser } from "@/lib/auth";
 import { getDict } from "@/lib/i18n";
 import { LANG_NATIVE_NAME, langClass } from "@/lib/langs";
-import { getSettings, LAUNCH_NATIVE, LAUNCH_TARGETS } from "@/lib/settings";
+import { getSettings, LAUNCH_NATIVE, targetsFor } from "@/lib/settings";
 import { chooseTarget } from "./actions";
 import styles from "./start.module.css";
 
 export const metadata = { title: "はじめる" };
 
 export default async function StartPage({ searchParams }: PageProps<"/start">) {
-  await requireUser();
+  const { user } = await requireUser();
   const settings = await getSettings();
   const { change, error } = await searchParams;
   if (settings && !change) redirect("/app");
@@ -32,7 +32,7 @@ export default async function StartPage({ searchParams }: PageProps<"/start">) {
         <p className={styles.lead}>{t.start.lead}</p>
         <fieldset className={styles.options}>
           <legend className="sr-only">{t.start.title}</legend>
-          {LAUNCH_TARGETS.map((lang) => (
+          {targetsFor(user.email).map((lang) => (
             <label key={lang} className={styles.option}>
               <input type="radio" name="target_lang" value={lang} defaultChecked={lang === current} required />
               <span className={styles.optionName}>{t.start.targets[lang]}</span>

@@ -1,18 +1,25 @@
 import "server-only";
+import type { SaidPart } from "@/lib/ai";
 import { getSession } from "@/lib/auth";
 import { sentenceAudio, type Audio } from "@/lib/corpus";
-import type { Range } from "@/lib/diff";
-import type { Lang } from "@/lib/langs";
+import { diffRanges, type Range } from "@/lib/diff";
+import { SENTENCE_COLUMNS, spacedLang, type Lang } from "@/lib/langs";
 import { readingFor } from "@/lib/reading";
 import rainWords from "@/lib/rain-words.json";
 import {
   findMemoHits,
+  fixedWords,
+  gatherForm,
+  isArticleNoun,
   isDue,
   memoSpans,
   nextReturn,
   rainOrder,
   returnAfterRain,
   sentenceLength,
+  spreadForms,
+  withArticle,
+  wordBefore,
   wordRainTurn,
   type SentencePart,
 } from "@/lib/shower-core";
@@ -60,18 +67,44 @@ export type ShowerCluster = {
   again: boolean;
   /** Whole days since it last came round, when it is coming back. */
   againDays: number | null;
+  /** ことばの雨 of a word the learner memoed as one they could not guess (予想できなかった). */
+  stuck?: boolean;
+  /**
+   * Why a word rains for the first time, when it is the learner's own: they could not guess it, a correction of theirs
+   * fixed it, or they memoed it. Null for a word from the list or one coming back.
+   */
+  why?: WordWhy | null;
   sentences: ShowerSentence[];
   /** Where the rain comes from: the library, or other learners' corrected sentences (みんなの雨). */
   source?: "library" | "minna";
 };
 
+export type WordWhy = "stuck" | "fixed" | "memo";
+
 type MemoWord = { text: string; base: string | null };
 
+/** The learner's memo words in this language, the latest first. */
 async function memoWords(userId: string, lang: Lang): Promise<MemoWord[]> {
   const { supabase } = await getSession();
-  const { data } = await supabase.from("pl_words").select("text, base").eq("user_id", userId).eq("lang", lang);
+  const { data } = await supabase
+    .from("pl_words")
+    .select("text, base")
+    .eq("user_id", userId)
+    .eq("lang", lang)
+    .order("created_at", { ascending: false });
   return (data ?? []).map((w) => ({ text: String(w.text), base: (w.base as string | null) ?? null }));
 }
+
+/** Rows for many ids, asked for 100 at a time: the ids ride in the request's URL, and a few hundred make it too long. */
+async function inChunks<R>(ids: string[], ask: (chunk: string[]) => PromiseLike<{ data: R[] | null }>): Promise<R[]> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+  const answers = await Promise.all(chunks.map((c) => ask(c)));
+  return answers.flatMap((a) => a.data ?? []);
+}
+
+/** A dictionary form as a LIKE pattern that matches only itself, whatever its case. */
+const exactly = (s: string) => s.replace(/[%_\\]/g, (c) => `\\${c}`);
 
 type PartRow = {
   sentence_id: string;
@@ -119,7 +152,7 @@ async function loadRain(
   const { supabase } = await getSession();
   const ids = chosen.map((c) => c.sentenceId);
   const [{ data: rows }, parts] = await Promise.all([
-    supabase.from("pl_sentences").select("id, ja, en, ko, zh, zh_pinyin").in("id", ids),
+    supabase.from("pl_sentences").select(SENTENCE_COLUMNS).in("id", ids),
     partsOf(ids, target, native),
   ]);
   const byId = new Map((rows ?? []).map((r) => [String(r.id), r as Record<string, string>]));
@@ -261,11 +294,17 @@ export async function pickCluster(
   };
 }
 
+/** How many of the learner's latest corrections the words they fixed are taken from. */
+const FIXED_FROM = 20;
+
 /**
- * ことばの雨: choose a word and load sentences that share it. Words come back like patterns (when due). Before new ones,
- * the learner's own words they could not guess (予想できなかった), then the list in src/lib/rain-words.json: words that
- * go with many ways of saying (まだ, 一緒に, 今日 ...), not topics, in an order for someone new to the language. Only
- * words with enough split sentences in the library rain. Null when none is ready, and the rain is of a pattern instead.
+ * ことばの雨: choose a word and load sentences that share it. Words come back like patterns (when due). Before new ones
+ * from the list come the learner's own, so what they met rains again before it is forgotten: words they could not guess
+ * (予想できなかった), words their latest corrections fixed (what they could not see themselves, lit there; now met in
+ * other sentences and said again), then their memo words, the latest first. Then the list in src/lib/rain-words.json:
+ * words that go with many ways of saying (まだ, 一緒に, 今日 ...), not topics, and the everyday verbs (食べる, 行く),
+ * whose sentences show them in their different forms; in an order for someone new to the language. Only words with
+ * enough split sentences in the library rain. Null when none is ready, and the rain is of a pattern instead.
  */
 export async function pickWordCluster(
   userId: string,
@@ -275,8 +314,7 @@ export async function pickWordCluster(
   counted?: { words: number },
 ): Promise<ShowerCluster | null> {
   const { supabase } = await getSession();
-  const list = ((rainWords as Record<string, string[]>)[target] ?? []).map((w) => w.toLowerCase());
-  const [{ data: exposures }, { data: stuckRows }, words, rains] = await Promise.all([
+  const [{ data: exposures }, { data: stuckRows }, words, rains, { data: corrections }] = await Promise.all([
     supabase.from("pl_word_exposures").select("base, times, last_at, next_at, return_after").eq("user_id", userId).eq("lang", target),
     supabase
       .from("pl_words")
@@ -288,49 +326,81 @@ export async function pickWordCluster(
       .order("stuck_at"),
     memoWords(userId, target),
     counted ?? rainsSoFar(userId, target),
+    supabase
+      .from("pl_corrections")
+      .select("input, corrected, parts:result->parts")
+      .eq("user_id", userId)
+      .eq("target_lang", target)
+      .order("created_at", { ascending: false })
+      .limit(FIXED_FROM),
   ]);
-  const avoid = avoidWord?.toLowerCase() ?? null;
-  const stuck = (stuckRows ?? []).map((r) => String(r.base).toLowerCase());
-  const exposure = new Map((exposures ?? []).map((e) => [String(e.base).toLowerCase(), e]));
-  const named = [...new Set([...stuck, ...list, ...exposure.keys()])].filter((b) => b !== avoid);
-  if (named.length === 0) return null;
-
-  // How many split sentences each word is in (enough to compare?), and the pieces themselves to choose from.
-  const { data: pieceRows } = await supabase
-    .from("pl_sentence_parts")
-    .select("sentence_id, base, start_index, end_index, gloss")
-    .eq("lang", target)
-    .in("base", named)
-    .limit(5000);
-  const pieces = new Map<string, PartRow[]>();
-  for (const p of (pieceRows ?? []) as PartRow[]) {
-    const b = p.base.toLowerCase();
-    if (!(pieces.get(b) ?? []).some((q) => q.sentence_id === p.sentence_id)) pieces.set(b, [...(pieces.get(b) ?? []), p]);
-  }
-  const ready = (b: string) => (pieces.get(b)?.length ?? 0) >= MIN_WORD_SENTENCES;
+  // Dictionary forms are compared whatever their case (der Hund, typed der hund).
+  const key = (b: string) => b.toLowerCase();
+  const avoid = avoidWord ? key(avoidWord) : null;
+  const exposure = new Map((exposures ?? []).map((e) => [key(String(e.base)), e]));
+  const stuck = (stuckRows ?? []).map((r) => String(r.base));
   const now = Date.now();
   const due = [...exposure.entries()]
-    .filter(([b, e]) => ready(b) && isDue(e, rains.words, now))
+    .filter(([k, e]) => k !== avoid && isDue(e, rains.words, now))
     .sort(([, a], [, b]) => new Date(a.next_at ?? 0).getTime() - new Date(b.next_at ?? 0).getTime())
-    .map(([b]) => b);
-  const fresh = [...stuck, ...list].filter((b) => ready(b) && !exposure.has(b) && b !== avoid);
-  const word = due[0] ?? fresh[0];
-  if (!word) return null;
+    .map(([, e]) => String(e.base));
+  const fixed = (corrections ?? []).flatMap((c) => {
+    const parts = Array.isArray(c.parts) ? (c.parts as SaidPart[]) : [];
+    const { added } = diffRanges(String(c.input ?? ""), String(c.corrected ?? ""), target);
+    return fixedWords(added, parts, target);
+  });
+  // New words, each once, from where it first turns up.
+  const fresh = new Map<string, { base: string; why: WordWhy | null }>();
+  const sources: [string[], WordWhy | null][] = [
+    [stuck, "stuck"],
+    [fixed, "fixed"],
+    [words.map((w) => w.base ?? w.text), "memo"],
+    [(rainWords as Record<string, string[]>)[target] ?? [], null],
+  ];
+  for (const [list, why] of sources) {
+    for (const base of list) {
+      const k = key(base);
+      if (k !== avoid && !exposure.has(k) && !fresh.has(k)) fresh.set(k, { base, why });
+    }
+  }
+  const named = [...due, ...[...fresh.values()].map((f) => f.base)];
+  if (named.length === 0) return null;
 
-  const mine = pieces.get(word)!;
+  // A word rains once the library has enough split sentences with it to compare; its form as stored is the one used.
+  const { data: counts } = await supabase.rpc("pl_part_counts", { target, bases: named });
+  const ready = new Map(
+    ((counts ?? []) as { base: string; n: number }[]).filter((c) => Number(c.n) >= MIN_WORD_SENTENCES).map((c) => [key(c.base), c.base]),
+  );
+  const k = [...due.map(key), ...fresh.keys()].find((b) => ready.has(b));
+  if (!k) return null;
+  const word = ready.get(k)!;
+
+  const { data: pieceRows } = await supabase
+    .from("pl_sentence_parts")
+    .select("sentence_id, start_index, end_index, gloss")
+    .eq("lang", target)
+    .eq("base", word)
+    .limit(600);
+  const mine: { sentence_id: string; start_index: number; end_index: number; gloss: PartRow["gloss"] }[] = [];
+  const inMine = new Set<string>();
+  for (const p of pieceRows ?? []) {
+    if (inMine.has(p.sentence_id)) continue;
+    inMine.add(p.sentence_id);
+    mine.push(p);
+  }
   const ids = mine.map((p) => p.sentence_id);
-  const [{ data: seenRows }, { data: textRows }, { data: markRows }, { data: bathed }] = await Promise.all([
-    supabase.from("pl_seen").select("sentence_id, last_at").eq("user_id", userId).in("sentence_id", ids),
-    supabase.from("pl_sentences").select(`id, ${target}`).in("id", ids),
-    supabase.from("pl_sentence_patterns").select("sentence_id, pattern_id").eq("lang", target).in("sentence_id", ids),
+  const [seenRows, textRows, markRows, { data: bathed }] = await Promise.all([
+    inChunks(ids, (c) => supabase.from("pl_seen").select("sentence_id, last_at").eq("user_id", userId).in("sentence_id", c)),
+    inChunks(ids, (c) => supabase.from("pl_sentences").select(`id, ${target}`).in("id", c)),
+    inChunks(ids, (c) => supabase.from("pl_sentence_patterns").select("sentence_id, pattern_id").eq("lang", target).in("sentence_id", c)),
     supabase.from("pl_exposures").select("pattern_id").eq("user_id", userId),
   ]);
-  const lastSeen = new Map((seenRows ?? []).map((s) => [s.sentence_id, new Date(s.last_at).getTime()]));
+  const lastSeen = new Map(seenRows.map((s) => [String(s.sentence_id), new Date(String(s.last_at)).getTime()]));
   // A sentence of a way of saying the learner has bathed in carries nothing new but the word (plain, extra 0); one of a
   // way of saying still to come carries that too (extra 1). So the word is met first where it is the one new thing.
   const known = new Set((bathed ?? []).map((e) => e.pattern_id as string));
-  const familiar = new Set((markRows ?? []).filter((m) => known.has(m.pattern_id as string)).map((m) => m.sentence_id as string));
-  const textOf = new Map((textRows ?? []).map((r) => [String(r.id), String((r as Record<string, unknown>)[target] ?? "")]));
+  const familiar = new Set(markRows.filter((m) => known.has(m.pattern_id as string)).map((m) => m.sentence_id as string));
+  const textOf = new Map(textRows.map((r) => [String(r.id), String((r as Record<string, unknown>)[target] ?? "")]));
   const typed = words.map((w) => w.text);
   const candidates: Candidate[] = mine
     .filter((p) => textOf.has(p.sentence_id))
@@ -340,9 +410,20 @@ export async function pickWordCluster(
       extra: familiar.has(p.sentence_id) ? 0 : 1,
       length: sentenceLength(textOf.get(p.sentence_id)!, target),
       lastSeen: lastSeen.get(p.sentence_id) ?? null,
-      memo: findMemoHits(textOf.get(p.sentence_id)!, typed.filter((w) => w.toLowerCase() !== word)).length > 0,
+      memo: findMemoHits(textOf.get(p.sentence_id)!, typed.filter((w) => key(w) !== k)).length > 0,
     }));
-  const chosen = rainOrder(candidates).slice(0, CLUSTER_SIZE);
+  // The first time, the word in one form with its usual partner (ich esse …, der Hund …), so there is something to
+  // compare with. When it returns, or once a correction of theirs ran into another form, as many of its forms as there
+  // are (esse, isst, gegessen), then of what is said right before it (du isst; den Film): the sentences side by side
+  // are what shows how it changes, never a list.
+  const e = exposure.get(k);
+  const form = (c: Candidate) => key(textOf.get(c.sentenceId)!.slice(c.mark.start, c.mark.end));
+  const withBefore = (c: Candidate) => `${key(wordBefore(textOf.get(c.sentenceId)!, c.mark.start))} ${form(c)}`;
+  const ordered = rainOrder(candidates);
+  const chosen =
+    !e && fresh.get(k)?.why !== "fixed"
+      ? gatherForm(ordered, spacedLang(target) ? withBefore : form, CLUSTER_SIZE, isArticleNoun(word, target) ? k : null)
+      : spreadForms(ordered, spacedLang(target) ? [form, withBefore] : [form], CLUSTER_SIZE);
   const glossOf = new Map(mine.map((p) => [p.sentence_id, p.gloss?.[native]]));
   const sentences = await loadRain(
     chosen,
@@ -355,14 +436,17 @@ export async function pickWordCluster(
     native,
   );
   if (sentences.length < MIN_CLUSTER) return null;
+  // A noun is lit with its article, its partner (den Film, zum Bahnhof).
+  for (const s of sentences) if (s.mark && s.parts) s.mark = withArticle(s.text, s.parts, s.mark, target);
 
-  const e = exposure.get(word);
   return {
     patternId: "",
     word,
-    label: mine[0].base,
+    label: word,
     again: Boolean(e),
     againDays: e?.last_at ? Math.floor((now - new Date(e.last_at).getTime()) / 86_400_000) : null,
+    stuck: stuck.some((b) => key(b) === k),
+    why: e ? null : (fresh.get(k)?.why ?? null),
     sentences,
   };
 }
@@ -480,16 +564,24 @@ export async function recordWordCluster(userId: string, target: Lang, word: stri
   const { supabase } = await getSession();
   const ids = sentenceIds.slice(0, CLUSTER_SIZE);
   const nowIso = new Date().toISOString();
-  const base = word.toLowerCase();
 
+  // The word as the library has it (der Hund), matched whatever its case; an earlier record of it keeps its own form.
   const [{ data: exposure }, { data: known }, rains] = await Promise.all([
-    supabase.from("pl_word_exposures").select("times").eq("user_id", userId).eq("lang", target).eq("base", base).maybeSingle(),
+    supabase
+      .from("pl_word_exposures")
+      .select("base, times")
+      .eq("user_id", userId)
+      .eq("lang", target)
+      .ilike("base", exactly(word))
+      .limit(1)
+      .maybeSingle(),
     // Only sentences that really carry the word count: the ids come from the page.
-    supabase.from("pl_sentence_parts").select("sentence_id").eq("lang", target).eq("base", base).in("sentence_id", ids),
+    supabase.from("pl_sentence_parts").select("sentence_id").eq("lang", target).ilike("base", exactly(word)).in("sentence_id", ids),
     rainsSoFar(userId, target),
   ]);
   const real = [...new Set((known ?? []).map((r) => String(r.sentence_id)))];
   if (real.length === 0) return;
+  const base = (exposure?.base as string | undefined) ?? word;
   const times = ((exposure?.times as number | undefined) ?? 0) + 1;
 
   await Promise.all([
@@ -531,12 +623,12 @@ export async function sentencesWith(word: string, target: Lang, native: Lang, ex
   const byBase = base ? await sentencesWithBase(base, target, excludeId, 5) : [];
   let rows: Record<string, string>[];
   if (byBase.length) {
-    const { data } = await supabase.from("pl_sentences").select("id, ja, en, ko, zh, zh_pinyin").in("id", byBase.map(([id]) => id));
+    const { data } = await supabase.from("pl_sentences").select(SENTENCE_COLUMNS).in("id", byBase.map(([id]) => id));
     const byId = new Map((data ?? []).map((r) => [String(r.id), r as Record<string, string>]));
     rows = byBase.flatMap(([id]) => (byId.has(id) ? [byId.get(id)!] : []));
   } else {
     const needle = word.replace(/[%_\\]/g, (c) => `\\${c}`);
-    let query = supabase.from("pl_sentences").select("id, ja, en, ko, zh, zh_pinyin").ilike(target, `%${needle}%`).limit(6);
+    let query = supabase.from("pl_sentences").select(SENTENCE_COLUMNS).ilike(target, `%${needle}%`).limit(6);
     if (excludeId) query = query.neq("id", excludeId);
     const { data } = await query;
     rows = ((data ?? []) as Record<string, string>[]).slice(0, 5);
@@ -554,7 +646,8 @@ export async function sentencesWith(word: string, target: Lang, native: Lang, ex
       gloss: row[native],
       reading: readingFor(text, target, row.zh_pinyin),
       audio: sentenceAudio(text, target, id),
-      hits,
+      // A noun lit with its article (den Film).
+      hits: own ? hits.map((h) => withArticle(text, own, h, target)) : hits,
       // What the word means in this sentence, for the answer once the learner asks (答え合わせ).
       meaning: own?.find((p) => hits.some((h) => h.start === p.start && h.end === p.end))?.meaning ?? null,
     };
