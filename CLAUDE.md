@@ -190,6 +190,40 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
   例文から探す: library sentences containing a word typed in either language, `lookUp` in corpus.ts; no definitions),
   `/app/me` 自分.
   `src/app/admin/library`: check flagged AI content (allowed for addresses in `ADMIN_EMAILS`).
+- ことのせかい (prototype, branch `sekai`; `/app/sekai`; ko, zh, en, de): words met by doing things in a small 3D town on
+  an island in the clouds, walked through freely in the first person: a stick on a phone (pulled out past its ring:
+  running) and dragging to look round; W A S D on a PC (Shift, or W twice: running) and the mouse looking round as in a
+  block game, without a button held (dragging tired a tester): a click on the world captures it (Pointer Lock), Esc
+  sets it free, and while captured a click is on the middle of the view, where a small mark shows what it is on (a ring
+  in the accent: to use; white: to name); a name floating there is opened by such a click (the mouse set free). Where
+  capturing is refused twice, the mouse drags and points as before. A tap never walks (being carried to what was tapped
+  annoyed a tester, and a set way through felt like rails). A tap points: anything in sight says its name, floating
+  over it and in the browser's voice (unseen shapes name the furniture, windows, trees, cars, clouds; the sky above);
+  never through a wall nor through the ground (clouds float beneath the island and were touched through the floor).
+  One name shows at a time: the next thing touched
+  takes its place (all of them at once got in the way). What is within reach (`REACH`) is used: a thing
+  is taken, and tapped in hand it is eaten or drunk wherever the learner is (a shelf's thing is bought at the counter
+  first); a bed or the sofa is slept on, the television watched from the sofa, the wall clock moves time on, the doors
+  across the street are gone into. What can be used from where the learner stands glows at its edges (OutlinePass), so
+  what can be touched is seen, not guessed; on a PC, what the mouse is over has its edge drawn too, steady and wide in
+  the accent when a tap would use it, a thin white trace when a tap would only name it (a second OutlinePass that shows
+  the unseen shape for that edge alone; trees, benches and the plant are their own models made again, unseen, for it).
+  The edges stay under the bloom, which would tint the thing (a red apple turned pink). Each act is said as it happened, put together by rule in
+  `src/lib/sekai/words.ts` (what, where, when, an apple's colour; per language, with 語のまとまり-shaped parts), so the same
+  act done elsewhere or at another time is what shows each word's part (집에서 → 공원에서, 아침에 → 저녁에); walking into
+  home, the store or the park says going there. No library sentence and no translation: the act is the meaning.
+  `src/lib/sekai/world.ts` places the things and the television's programme for each time. A sentence's clip is found
+  by its text's hash like every clip, and a missing one is made by `/api/tts?world=<deed>&lang=` (the server says the
+  deed again itself; never text from the request). While an act is done the camera steps out and shows the learner
+  doing it (from the open side; at a table they turn to face it), then returns to their eyes. A sentence or a floating
+  word opens the word sheet (memo as usual; translations of other sentences hidden, `glosses={false}`) and its
+  ことばの雨 falls in the panel (`worldWordRain` → `pickWordClusterFor`, recorded like any word rain), then これで言ってみる
+  → `tryInWorld`, the same saying and correction as after a rain, returned to the world instead of opening its page.
+  Loaded by `src/lib/sekai/load.ts` (the memo); drawn by three.js in `src/app/app/sekai/_engine/` (layout, nav grid,
+  models, sky, style, world: PBR, sun shadows, GTAO on a PC, bloom, outline, static meshes merged per material,
+  quality lowered on a slow device). `/sekai-preview?lang=` shows it signed out in development only (no memo, rain or
+  correction there); in development `window.__sekai.debug()` reads its state and moves the learner, for driving it
+  headless.
 - 管理 › 利用状況 (`/admin`) and 利用者 (`/admin/users`, `/admin/users/[id]`): how many learners there are and how much
   of each part they use, counts only (never what anyone wrote). A learner is an account with `pl_settings` (made on
   `/start`); a day is active when it has a finished rain, a sentence said, a correction or a memo word (opening the app

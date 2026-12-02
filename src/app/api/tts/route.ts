@@ -3,6 +3,7 @@ import { audioUrl, clipExists, storeClip } from "@/lib/audio";
 import { getSession } from "@/lib/auth";
 import { isLang, SENTENCE_TEXT_COLUMNS, type Lang } from "@/lib/langs";
 import { consume, refund } from "@/lib/metering";
+import { deedOf, isWorldLang, say } from "@/lib/sekai/words";
 import { createAdminClient } from "@/lib/supabase/server";
 import { synthesize } from "@/lib/tts";
 
@@ -13,7 +14,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 //   GET /api/tts?sentence=<uuid>&lang=ko   an approved library sentence
 //   GET /api/tts?correction=<uuid>          the signed-in learner's own corrected sentence
 //   GET /api/tts?shared=<uuid>              a sentence raining in みんなの雨 (live ones only)
-// Only text that already exists in our data can be read aloud, never text from the request.
+//   GET /api/tts?world=<deed>&lang=ko       a sentence ことのせかい says, put together here from the deed
+// Only text that already exists in our data (or that we put together ourselves) can be read aloud, never text from the
+// request.
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const { supabase, user } = await getSession();
@@ -25,7 +28,16 @@ export async function GET(request: NextRequest) {
   const correctionId = params.get("correction");
   const sentenceId = params.get("sentence");
   const sharedId = params.get("shared");
-  if (sharedId && UUID.test(sharedId)) {
+  const worldDeed = params.get("world");
+  if (worldDeed) {
+    // ことのせかい: a sentence the world says for something done, put together here from the deed (never text).
+    const requested = params.get("lang");
+    const deed = deedOf(worldDeed);
+    if (deed && isLang(requested) && isWorldLang(requested)) {
+      text = say(deed, requested).text;
+      lang = requested;
+    }
+  } else if (sharedId && UUID.test(sharedId)) {
     // Shared sentences are read with the service role; only ones still raining can be read aloud.
     const { data } = await createAdminClient()
       .from("pl_shared")

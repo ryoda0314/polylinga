@@ -4,15 +4,25 @@ import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { after } from "next/server";
 import { correctSentence, explainSentence, type CorrectionResult, type ExplainedPart } from "@/lib/ai";
+import { audioUrl } from "@/lib/audio";
 import { requireUser, saveUsername } from "@/lib/auth";
 import { approvedPatterns } from "@/lib/corpus";
+import { diffRanges, type Range } from "@/lib/diff";
 import { getDict } from "@/lib/i18n";
 import { isAccent, isLang, type Accent, type Lang } from "@/lib/langs";
 import { consume, LIMITS, refund } from "@/lib/metering";
 import { LAUNCH_NATIVE, requireSettings, targetsFor } from "@/lib/settings";
 import { heartShared, recordMinna, reportShared, shareCorrection } from "@/lib/minna";
 import { withdrawShared } from "@/lib/me";
-import { findMemoHits, recordCluster, recordWordCluster, sentencesWith } from "@/lib/shower";
+import { readingFor } from "@/lib/reading";
+import {
+  findMemoHits,
+  pickWordClusterFor,
+  recordCluster,
+  recordWordCluster,
+  sentencesWith,
+  type ShowerCluster,
+} from "@/lib/shower";
 import { memoName, memoSpans } from "@/lib/shower-core";
 import { createAdminClient } from "@/lib/supabase/server";
 import { ensureClip } from "@/lib/tts";
@@ -288,8 +298,11 @@ type SayingRow = {
 };
 const SAYING_COLUMNS = "id, intent, nuance, native_lang, target_lang, pattern_id, word";
 
+/** A correction as saved: its row's id and what the AI returned. */
+type SavedCorrection = { id: string; result: CorrectionResult };
+
 /** One correction for a saying, with metering, refunds on failure and memo-word "used" counting. */
-async function runCorrection(userId: string, saying: SayingRow, text: string): Promise<FormState> {
+async function runCorrection(userId: string, saying: SayingRow, text: string): Promise<FormState & { saved?: SavedCorrection }> {
   const native = saying.native_lang;
   const target = saying.target_lang;
   const t = getDict(native);
@@ -361,7 +374,7 @@ async function runCorrection(userId: string, saying: SayingRow, text: string): P
         return admin.from("pl_words").update({ uses: w.uses + 1, last_seen_at: now, last_met_at: now }).eq("id", w.id);
       }),
   );
-  return { error: null };
+  return { error: null, saved: { id: String(saved.id), result } };
 }
 
 /**
@@ -403,17 +416,15 @@ export type TryMaterial = { source: "library" | "minna"; ids: string[] };
 /** A rain's worth of sentences. */
 const MATERIAL_SIZE = 4;
 
+/** Something said with a rain and corrected: the saying (its page is /app/s/<id>), what was sent, and the correction. */
+type Said = { error: null; sayingId: string; text: string; saved: SavedCorrection; target: Lang } | { error: string };
+
 /**
  * Write a sentence with a pattern and get it corrected. The sentences it was written with are kept with the saying
  * (`matches`: library sentences by `sentence_id`, other learners' by `shared_id`), so its page shows them beside every
  * correction.
  */
-async function sayWithPattern(
-  start: { patternId: string } | { word: string },
-  material: TryMaterial,
-  formData: FormData,
-  history: (typeof RedirectType)[keyof typeof RedirectType],
-): Promise<FormState> {
+async function sayWithPattern(start: { patternId: string } | { word: string }, material: TryMaterial, formData: FormData): Promise<Said> {
   const settings = await requireSettings();
   const t = getDict(settings.nativeLang);
   const text = cleanText(formData.get("text"));
@@ -455,11 +466,23 @@ async function sayWithPattern(
   if (error || !saying) return { error: t.saying.failed };
 
   const res = await runCorrection(user.id, saying as SayingRow, text);
-  if (res.error) {
+  if (res.error || !res.saved) {
     await supabase.from("pl_sayings").delete().eq("id", saying.id);
-    return res;
+    return { error: res.error ?? t.saying.failed };
   }
-  redirect(`/app/s/${saying.id}`, history);
+  return { error: null, sayingId: String(saying.id), text, saved: res.saved, target: settings.targetLang };
+}
+
+/** Said with a rain: the page of what was said opens (`history`: in place of the page it was written on, or after it). */
+async function sayAndOpen(
+  start: { patternId: string } | { word: string },
+  material: TryMaterial,
+  formData: FormData,
+  history: (typeof RedirectType)[keyof typeof RedirectType],
+): Promise<FormState> {
+  const said = await sayWithPattern(start, material, formData);
+  if (said.error !== null) return { error: said.error };
+  redirect(`/app/s/${said.sayingId}`, history);
 }
 
 /**
@@ -467,22 +490,79 @@ async function sayWithPattern(
  * said takes its place in the browser's history: back from there returns to the rain.
  */
 export async function tryAfterRain(patternId: string, material: TryMaterial, _prev: FormState, formData: FormData): Promise<FormState> {
-  return sayWithPattern({ patternId }, material, formData, RedirectType.replace);
+  return sayAndOpen({ patternId }, material, formData, RedirectType.replace);
 }
 
 /** "これで言ってみる" after ことばの雨: something said with the word the sentences shared. */
 export async function tryAfterWord(word: string, material: TryMaterial, _prev: FormState, formData: FormData): Promise<FormState> {
-  return sayWithPattern({ word }, material, formData, RedirectType.replace);
+  return sayAndOpen({ word }, material, formData, RedirectType.replace);
 }
 
 /** ＋ on a line between two words in ことばの網: something said with the word; back returns to where it was written. */
 export async function tryWord(word: string, material: TryMaterial, _prev: FormState, formData: FormData): Promise<FormState> {
-  return sayWithPattern({ word }, material, formData, RedirectType.push);
+  return sayAndOpen({ word }, material, formData, RedirectType.push);
 }
 
 /** "このかたちで言ってみる" in 自分: back from what they said returns to the pattern's page. */
 export async function tryPattern(patternId: string, material: TryMaterial, _prev: FormState, formData: FormData): Promise<FormState> {
-  return sayWithPattern({ patternId }, material, formData, RedirectType.push);
+  return sayAndOpen({ patternId }, material, formData, RedirectType.push);
+}
+
+// ---------------------------------------------------------------------------
+// ことのせかい (prototype): the rain and 言ってみる inside the world, without leaving it
+// ---------------------------------------------------------------------------
+
+/** ことばの雨 of a word the learner met in the world and chose; null when the library has too few sentences with it. */
+export async function worldWordRain(word: string): Promise<ShowerCluster | null> {
+  const settings = await requireSettings();
+  const { user } = await requireUser();
+  const w = cleanText(word).slice(0, 60);
+  if (!w) return null;
+  return pickWordClusterFor(user.id, settings.targetLang, settings.nativeLang, w);
+}
+
+/** A correction shown in the world, as its own page would show it (what changed, its sound, why). */
+export type WorldSaid = {
+  sayingId: string;
+  correctionId: string;
+  input: string;
+  corrected: string;
+  natural: boolean;
+  explanation: string;
+  meaning: string;
+  removed: Range[];
+  added: Range[];
+  reading: string[] | null;
+  audio: { src: string; fallback: string | null };
+};
+export type WorldTryState = { error: string | null; said: WorldSaid | null };
+
+/**
+ * これで言ってみる after ことばの雨 in the world: the same saying and correction as after the rain in the app (kept with
+ * the word and its sentences, so its page and 自分 show it), but the correction comes back to the world instead of
+ * opening its page.
+ */
+export async function tryInWorld(word: string, material: TryMaterial, _prev: WorldTryState, formData: FormData): Promise<WorldTryState> {
+  const said = await sayWithPattern({ word }, material, formData);
+  if (said.error !== null) return { error: said.error, said: null };
+  const { result, id } = said.saved;
+  const { removed, added } = diffRanges(said.text, result.corrected, said.target);
+  return {
+    error: null,
+    said: {
+      sayingId: said.sayingId,
+      correctionId: id,
+      input: said.text,
+      corrected: result.corrected,
+      natural: Boolean(result.natural),
+      explanation: result.explanation,
+      meaning: result.meaning,
+      removed,
+      added,
+      reading: readingFor(result.corrected, said.target),
+      audio: { src: audioUrl(result.corrected, said.target), fallback: `/api/tts?correction=${id}` },
+    },
+  };
 }
 
 /**

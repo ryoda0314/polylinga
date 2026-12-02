@@ -84,16 +84,26 @@ export function WordSheet({
   target,
   rate,
   onClose,
+  glosses = true,
+  startWith = null,
+  onRain,
 }: {
   sentence: SheetSentence;
   native: Lang;
   target: Lang;
   rate: number;
   onClose: () => void;
+  /** Translations of the other sentences (ことのせかい hides them: there the meaning comes from what was done). */
+  glosses?: boolean;
+  /** A piece to open with already picked (a word tapped in ことのせかい). */
+  startWith?: string | null;
+  /** ことのせかい: the picked word's own rain (ことばの雨), there and then. */
+  onRain?: (word: string) => void;
 }) {
   const t = getDict(native);
   const chips = useMemo(() => chipsOf(sentence.text, target, sentence.parts), [sentence.text, sentence.parts, target]);
-  const [picked, setPicked] = useState<Chip | null>(null);
+  const [first] = useState<Chip | null>(() => (startWith ? (chips.find((c) => c.word === startWith) ?? null) : null));
+  const [picked, setPicked] = useState<Chip | null>(first);
   const [others, setOthers] = useState<Other[] | null>(null);
   const [memo, setMemo] = useState<MemoOf | null>(null);
   const [answered, setAnswered] = useState(false);
@@ -115,17 +125,27 @@ export function WordSheet({
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const lookUp = (chip: Chip) =>
+    startLoading(async () => {
+      const found = await findSentencesWith(chip.word, sentence.id, chip.part?.base ?? null);
+      setOthers(found.others);
+      setMemo(found.memo);
+    });
+
+  // Opened with a word already picked: its sentences and the learner's memo of it, as if it had just been picked.
+  useEffect(() => {
+    if (first) lookUp(first);
+    // Once, for the word it opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function pick(chip: Chip) {
     setPicked(chip);
     setOthers(null);
     setMemo(null);
     setAnswered(false);
     setTyping(true); // the "saved" note was about the word picked before
-    startLoading(async () => {
-      const found = await findSentencesWith(chip.word, sentence.id, chip.part?.base ?? null);
-      setOthers(found.others);
-      setMemo(found.memo);
-    });
+    lookUp(chip);
   }
 
   // Whose answer can be asked for: the word just memoed as not guessed, or one memoed so before.
@@ -180,6 +200,12 @@ export function WordSheet({
           })}
         </div>
 
+        {picked && onRain ? (
+          <button type="button" className="btn" onClick={() => onRain(part?.base ?? picked.word)}>
+            {t.sekai.rainOf(name ?? picked.word)}
+          </button>
+        ) : null}
+
         {picked ? (
           <section className={styles.others} aria-busy={loading}>
             <h3 className="label">{t.word.others}</h3>
@@ -196,7 +222,7 @@ export function WordSheet({
                         reading={o.reading}
                       />
                     </span>
-                    <span className={`${styles.gloss} ${langClass(native)}`}>{o.gloss}</span>
+                    {glosses ? <span className={`${styles.gloss} ${langClass(native)}`}>{o.gloss}</span> : null}
                   </div>
                   <SpeakButton
                     text={o.text}

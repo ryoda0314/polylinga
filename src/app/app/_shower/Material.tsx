@@ -26,6 +26,7 @@ export function Material({
   target,
   rate,
   compact = false,
+  glosses = true,
 }: {
   /** For the field to bring the sentences into view with it once a phone's keyboard is up. */
   id: string;
@@ -45,6 +46,8 @@ export function Material({
    * while typing: a list that grew back as the field let go would move the button being pressed.
    */
   compact?: boolean;
+  /** Translations under the sentences (ことのせかい shows them only when the learner asks). */
+  glosses?: boolean;
 }) {
   const t = getDict(native);
   const [sheetFor, setSheetFor] = useState<ShowerSentence | null>(null);
@@ -79,9 +82,11 @@ export function Material({
                 <button type="button" className={`${styles.materialText} ${langClass(target)}`} onClick={() => setSheetFor(s)}>
                   <SentenceText text={s.text} highlights={highlights} reading={s.reading} />
                 </button>
-                <span className={`${styles.gloss} ${langClass(native)}`}>
-                  <SentenceText text={s.gloss} highlights={glossHighlights} />
-                </span>
+                {glosses ? (
+                  <span className={`${styles.gloss} ${langClass(native)}`}>
+                    <SentenceText text={s.gloss} highlights={glossHighlights} />
+                  </span>
+                ) : null}
               </div>
               <SpeakButton
                 text={s.text}
@@ -98,7 +103,7 @@ export function Material({
       <p className={`${styles.note} ${styles.tapNote}`}>{t.shower.tryTap}</p>
       {sheetFor
         ? createPortal(
-            <WordSheet sentence={sheetFor} native={native} target={target} rate={rate} onClose={() => setSheetFor(null)} />,
+            <WordSheet sentence={sheetFor} native={native} target={target} rate={rate} onClose={() => setSheetFor(null)} glosses={glosses} />,
             sheetRoot(),
           )
         : null}

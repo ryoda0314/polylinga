@@ -374,7 +374,83 @@ export async function pickWordCluster(
   const k = [...due.map(key), ...fresh.keys()].find((b) => ready.has(b));
   if (!k) return null;
   const word = ready.get(k)!;
+  const e = exposure.get(k);
 
+  const sentences = await wordRainSentences(userId, target, native, word, words, !e && fresh.get(k)?.why !== "fixed");
+  if (sentences.length < MIN_CLUSTER) return null;
+
+  return {
+    patternId: "",
+    word,
+    label: word,
+    again: Boolean(e),
+    againDays: e?.last_at ? Math.floor((now - new Date(e.last_at).getTime()) / 86_400_000) : null,
+    stuck: stuck.some((b) => key(b) === k),
+    why: e ? null : (fresh.get(k)?.why ?? null),
+    sentences,
+  };
+}
+
+/**
+ * ことばの雨 of one word the learner chose themselves (ことのせかい: a word met there). The same rain as above, for this
+ * word: by its dictionary form as the library stores it, whatever its case. Null when the library has too few split
+ * sentences with it to compare.
+ */
+export async function pickWordClusterFor(userId: string, target: Lang, native: Lang, chosen: string): Promise<ShowerCluster | null> {
+  const { supabase } = await getSession();
+  const [{ data: piece }, { data: exposure }, { data: stuckRow }, words] = await Promise.all([
+    supabase.from("pl_sentence_parts").select("base").eq("lang", target).ilike("base", exactly(chosen)).limit(1).maybeSingle(),
+    supabase
+      .from("pl_word_exposures")
+      .select("base, last_at")
+      .eq("user_id", userId)
+      .eq("lang", target)
+      .ilike("base", exactly(chosen))
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("pl_words")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("lang", target)
+      .ilike("base", exactly(chosen))
+      .not("stuck_at", "is", null)
+      .limit(1)
+      .maybeSingle(),
+    memoWords(userId, target),
+  ]);
+  if (!piece) return null;
+  const word = String(piece.base);
+  const sentences = await wordRainSentences(userId, target, native, word, words, !exposure);
+  if (sentences.length < MIN_CLUSTER) return null;
+  const lastAt = exposure?.last_at as string | null | undefined;
+  return {
+    patternId: "",
+    word,
+    label: word,
+    again: Boolean(exposure),
+    againDays: lastAt ? Math.floor((Date.now() - new Date(lastAt).getTime()) / 86_400_000) : null,
+    stuck: Boolean(stuckRow),
+    why: null,
+    sentences,
+  };
+}
+
+/**
+ * The sentences of ことばの雨 for a word (its form as the library stores it). The first time (`gather`), the word in one
+ * form with its usual partner; otherwise as many of its forms as there are.
+ */
+async function wordRainSentences(
+  userId: string,
+  target: Lang,
+  native: Lang,
+  word: string,
+  words: MemoWord[],
+  gather: boolean,
+): Promise<ShowerSentence[]> {
+  const { supabase } = await getSession();
+  const key = (b: string) => b.toLowerCase();
+  const k = key(word);
   const { data: pieceRows } = await supabase
     .from("pl_sentence_parts")
     .select("sentence_id, start_index, end_index, gloss")
@@ -416,14 +492,12 @@ export async function pickWordCluster(
   // compare with. When it returns, or once a correction of theirs ran into another form, as many of its forms as there
   // are (esse, isst, gegessen), then of what is said right before it (du isst; den Film): the sentences side by side
   // are what shows how it changes, never a list.
-  const e = exposure.get(k);
   const form = (c: Candidate) => key(textOf.get(c.sentenceId)!.slice(c.mark.start, c.mark.end));
   const withBefore = (c: Candidate) => `${key(wordBefore(textOf.get(c.sentenceId)!, c.mark.start))} ${form(c)}`;
   const ordered = rainOrder(candidates);
-  const chosen =
-    !e && fresh.get(k)?.why !== "fixed"
-      ? gatherForm(ordered, spacedLang(target) ? withBefore : form, CLUSTER_SIZE, isArticleNoun(word, target) ? k : null)
-      : spreadForms(ordered, spacedLang(target) ? [form, withBefore] : [form], CLUSTER_SIZE);
+  const chosen = gather
+    ? gatherForm(ordered, spacedLang(target) ? withBefore : form, CLUSTER_SIZE, isArticleNoun(word, target) ? k : null)
+    : spreadForms(ordered, spacedLang(target) ? [form, withBefore] : [form], CLUSTER_SIZE);
   const glossOf = new Map(mine.map((p) => [p.sentence_id, p.gloss?.[native]]));
   const sentences = await loadRain(
     chosen,
@@ -435,20 +509,9 @@ export async function pickWordCluster(
     target,
     native,
   );
-  if (sentences.length < MIN_CLUSTER) return null;
   // A noun is lit with its article, its partner (den Film, zum Bahnhof).
   for (const s of sentences) if (s.mark && s.parts) s.mark = withArticle(s.text, s.parts, s.mark, target);
-
-  return {
-    patternId: "",
-    word,
-    label: word,
-    again: Boolean(e),
-    againDays: e?.last_at ? Math.floor((now - new Date(e.last_at).getTime()) / 86_400_000) : null,
-    stuck: stuck.some((b) => key(b) === k),
-    why: e ? null : (fresh.get(k)?.why ?? null),
-    sentences,
-  };
+  return sentences;
 }
 
 /**
