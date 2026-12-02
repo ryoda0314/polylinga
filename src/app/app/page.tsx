@@ -22,8 +22,10 @@ export default async function ShowerPage({ searchParams }: PageProps<"/app">) {
   const [settings, { supabase, user }, params] = await Promise.all([requireSettings(), requireUser(), searchParams]);
   const t = getDict(settings.nativeLang);
   // Three rains: the library's (ことのあめ), other learners' corrected sentences (みんなの雨), and the learner's own memo
-  // words with their meanings (単語の雨).
-  const source = params.rain === "minna" ? "minna" : params.rain === "words" ? "words" : "library";
+  // words with their meanings (単語の雨). A demo account (src/lib/demo.ts) has no みんなの雨: other learners' sentences
+  // are not shown to whoever holds its link.
+  const minna = params.rain === "minna" && !user.demo;
+  const source = minna ? "minna" : params.rain === "words" ? "words" : "library";
   // The rain a correction's 次の雨 leads to (`after` the way of saying just tried, `after_word` the word of ことばの雨):
   // something else, and the question of when to bathe is left to the first rain of a sitting.
   const after = typeof params.after === "string" ? params.after : null;
@@ -72,9 +74,11 @@ export default async function ShowerPage({ searchParams }: PageProps<"/app">) {
       <Link href="/app" className={showerStyles.source} aria-current={source === "library" ? "page" : undefined}>
         {t.shower.sourceLibrary}
       </Link>
-      <Link href="/app?rain=minna" className={showerStyles.source} aria-current={source === "minna" ? "page" : undefined}>
-        {t.shower.sourceMinna}
-      </Link>
+      {user.demo ? null : (
+        <Link href="/app?rain=minna" className={showerStyles.source} aria-current={source === "minna" ? "page" : undefined}>
+          {t.shower.sourceMinna}
+        </Link>
+      )}
       <Link href="/app?rain=words" className={showerStyles.source} aria-current={source === "words" ? "page" : undefined}>
         {t.shower.sourceWords}
       </Link>

@@ -59,16 +59,19 @@ export async function recordFinished(
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** 「これ言いたかった」 for another learner's sentence in みんなの雨. */
+/** 「これ言いたかった」 for another learner's sentence in みんなの雨. Not from a demo account, which has no みんなの雨. */
 export async function heartMinna(sharedId: string) {
   const { user } = await requireUser();
-  if (typeof sharedId === "string" && UUID.test(sharedId)) await heartShared(user.id, sharedId);
+  if (!user.demo && typeof sharedId === "string" && UUID.test(sharedId)) await heartShared(user.id, sharedId);
 }
 
-/** Report a sentence in みんなの雨: it stops raining at once. */
+/**
+ * Report a sentence in みんなの雨: it stops raining at once. Not from a demo account: whoever holds its link could
+ * otherwise hide learners' sentences.
+ */
 export async function reportMinna(sharedId: string) {
   const { user } = await requireUser();
-  if (typeof sharedId === "string" && UUID.test(sharedId)) await reportShared(user.id, sharedId);
+  if (!user.demo && typeof sharedId === "string" && UUID.test(sharedId)) await reportShared(user.id, sharedId);
 }
 
 /** A plan for when to bathe in the rain (電車に乗ったら), or none. Either way they have been asked. */
@@ -593,7 +596,8 @@ export async function saveSettings(input: SettingsInput): Promise<SettingsState>
     target_lang: target,
     accent,
     speech_rate: [0.75, 1, 1.25].includes(rate) ? rate : 1,
-    share_rain: input.shareRain === true,
+    // A demo account's sentences never go to みんなの雨 (src/lib/demo.ts).
+    share_rain: input.shareRain === true && !user.demo,
     rain_cue: cleanCue(input.rainCue),
     rain_cue_asked: true,
     updated_at: new Date().toISOString(),

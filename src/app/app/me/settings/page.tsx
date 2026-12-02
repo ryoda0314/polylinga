@@ -27,6 +27,7 @@ export default async function SettingsPage() {
       <div className={`${styles.bodyTight} ${styles.narrow}`}>
         <SettingsForm
           settings={settings}
+          sharing={!user.demo}
           targets={targetsFor(user.email).map((l) => ({ value: l, label: `${t.start.targets[l]}（${LANG_NATIVE_NAME[l]}）` }))}
           labels={{
             autosave: t.me.autosave,

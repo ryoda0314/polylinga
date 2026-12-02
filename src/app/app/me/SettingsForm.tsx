@@ -26,10 +26,13 @@ type Status = { field: Field; kind: "saving" | "saved" | "failed"; message: stri
  */
 export function SettingsForm({
   settings,
+  sharing = true,
   targets,
   labels,
 }: {
   settings: Settings;
+  /** Whether みんなの雨 can be switched on here (not on a demo account). */
+  sharing?: boolean;
   targets: { value: Lang; label: string }[];
   labels: {
     autosave: string;
@@ -216,22 +219,24 @@ export function SettingsForm({
         {said("cue")}
       </fieldset>
 
-      <fieldset className={styles.field} style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend className="label" style={{ marginBottom: 8 }}>
-          {labels.share}
-        </legend>
-        <label className={styles.check}>
-          <input
-            type="checkbox"
-            name="share_rain"
-            checked={values.shareRain}
-            onChange={(e) => change("share", { shareRain: e.target.checked })}
-          />
-          {labels.shareLabel}
-        </label>
-        <span className={styles.note}>{labels.shareNote}</span>
-        {said("share")}
-      </fieldset>
+      {sharing ? (
+        <fieldset className={styles.field} style={{ border: 0, padding: 0, margin: 0 }}>
+          <legend className="label" style={{ marginBottom: 8 }}>
+            {labels.share}
+          </legend>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              name="share_rain"
+              checked={values.shareRain}
+              onChange={(e) => change("share", { shareRain: e.target.checked })}
+            />
+            {labels.shareLabel}
+          </label>
+          <span className={styles.note}>{labels.shareNote}</span>
+          {said("share")}
+        </fieldset>
+      ) : null}
     </form>
   );
 }

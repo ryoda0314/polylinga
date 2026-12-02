@@ -4,7 +4,11 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { usernameOf } from "@/lib/username";
 
-export type SessionUser = { id: string; email: string | null; username: string | null };
+/**
+ * `demo`: one of the shared demo accounts (/demo/<key>, src/lib/demo.ts), marked in its app metadata, which only the
+ * service role can write. What would reach other learners or the admin's counts is closed to it.
+ */
+export type SessionUser = { id: string; email: string | null; username: string | null; demo: boolean };
 
 // Once per request, however many server components ask. The session token's signature is checked here against the
 // project's published signing keys (cached for a while), so no round trip to Supabase Auth is needed for each page.
@@ -15,7 +19,12 @@ export const getSession = cache(async () => {
   // Anonymous sign-ins are enabled on the shared project; they never count as a learner here.
   const user: SessionUser | null =
     claims?.sub && !claims.is_anonymous
-      ? { id: claims.sub, email: claims.email ?? null, username: usernameOf(claims.user_metadata) }
+      ? {
+          id: claims.sub,
+          email: claims.email ?? null,
+          username: usernameOf(claims.user_metadata),
+          demo: (claims.app_metadata as Record<string, unknown> | undefined)?.demo === true,
+        }
       : null;
   return { supabase, user };
 });
