@@ -44,6 +44,13 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
   Supabase takes its tokens only once that ID is in the project's Google provider (Client IDs, comma-separated), after the
   old app's: the redirect sign-in uses the first one. Otherwise every Google sign-in fails ("Unacceptable audience").
   `/login?next=` goes on to `next` (same-site only) after logging in, Google, or a new account's mail.
+- デモ (`src/lib/demo.ts`, `/demo/<PL_DEMO_KEY>?lang=ko|en|zh|de`): shared accounts for trying the app and taking
+  pictures without touching anyone's own learning, also by an AI agent browsing from outside. One per language
+  (`demo-<lang>@demo.kotonoame.invalid`, username デモ), made with its settings on first visit and kept, so things can
+  come back on another day; the link signs in through `/auth/confirm` like a mailed one. 404 without the key (or with
+  `PL_DEMO_KEY` unset or under 16 characters). `SessionUser.demo` comes from app metadata (service role only); a demo
+  account is left out of the admin's counts, has no みんなの雨 (not shown, not shared to, no heart or report) and says
+  on every page that it is shared. Corrections stay 20 a day per account. Reset with `scripts/reset-demo.mjs`.
 - ユーザー名 (`src/lib/username.ts`): the account's name, in the user's metadata as `username` like the old app's, so the
   session token carries it and the sister apps can read it. Not unique, not a login, never shown to other learners. An
   account without one is sent to `/name` by the proxy before any page (`/name?next=` goes on after, so つなぐ and `/start`
@@ -220,6 +227,8 @@ Read [CONCEPT.md](CONCEPT.md) before adding anything. A feature that does not fi
 - `npm run dev` / `npm run build` / `npm run lint` / `npm test` (node:test, `tests/*.test.mjs`)
 - `npx tsc --noEmit` (run `npx next typegen` first after adding routes)
 - `node --env-file=.env.local scripts/migrate.mjs supabase/migrations/<file>.sql`: apply one migration in a transaction.
+- `node --env-file=.env.local scripts/reset-demo.mjs [--lang=ko] [--dry-run]`: delete the demo accounts (and all done
+  there); the next visit to the demo link starts afresh.
 - `node --env-file=.env.local scripts/seed.mjs [--dry-run]`: load the hand-written library (`scripts/seed-data.json`).
 - `node --env-file=.env.local scripts/draft-library.mjs [function ids]`: AI-draft functions from `scripts/library/functions.json`.
 - `node --env-file=.env.local scripts/expand-library.mjs [function id] [count]`: more chat-style sentences for existing patterns.
