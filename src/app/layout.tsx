@@ -12,7 +12,10 @@ import "./globals.css";
 const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex" });
 const plexJp = IBM_Plex_Sans_JP({ weight: ["400", "500", "600"], variable: "--font-plex-jp", preload: false });
 const plexKr = IBM_Plex_Sans_KR({ weight: ["400", "500", "600"], variable: "--font-plex-kr", preload: false });
-const notoSc = Noto_Sans_SC({ weight: ["400", "500"], variable: "--font-noto-sc", preload: false });
+// A variable font: asked for by weights (400, 500), Google lists every file once per weight, and a build without its
+// cache fails on the repeated files ("next/font/google queries have exactly one entry"). Asked for whole, each file
+// comes once and covers every weight.
+const notoSc = Noto_Sans_SC({ variable: "--font-noto-sc", preload: false });
 const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["500"], variable: "--font-plex-mono" });
 // Only the wordmark ことのあめ uses it.
 const shippori = Shippori_Mincho({ weight: ["700"], variable: "--font-shippori", preload: false });
